@@ -1,0 +1,81 @@
+import type { ReactNode } from 'react';
+import { FIELD_NAV_ITEMS } from '../app/navItems.ts';
+import type { FieldRouteId } from '../app/router.ts';
+import type { PwaInstallStatus, ServiceWorkerState } from '../types/pwa.ts';
+import { AppHeader } from './AppHeader.tsx';
+import { InstallPromptBanner } from './InstallPromptBanner.tsx';
+import { OfflineBanner } from './OfflineBanner.tsx';
+
+export interface MobileNavShellProps {
+  readonly activeRoute: FieldRouteId;
+  readonly isOnline: boolean;
+  readonly swState: ServiceWorkerState;
+  readonly installStatus: PwaInstallStatus;
+  readonly onApplySwUpdate: () => void;
+  readonly onInstallPwa: () => void;
+  readonly onNavigate: (to: string) => void;
+  readonly children: ReactNode;
+}
+
+export function MobileNavShell({
+  activeRoute,
+  isOnline,
+  swState,
+  installStatus,
+  onApplySwUpdate,
+  onInstallPwa,
+  onNavigate,
+  children,
+}: MobileNavShellProps) {
+  return (
+    <div className="field-shell">
+      <AppHeader isOnline={isOnline} />
+
+      <div className="field-shell__body">
+        <nav className="field-nav" aria-label="Navigasi utama SiDANDI Field">
+          {FIELD_NAV_ITEMS.map((item) => {
+            const isActive = activeRoute === item.id;
+            return (
+              <a
+                key={item.id}
+                href={item.href}
+                className={isActive ? 'field-nav__item field-nav__item--active' : 'field-nav__item'}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onNavigate(item.href);
+                }}
+              >
+                <span className="field-nav__label">{item.label}</span>
+              </a>
+            );
+          })}
+        </nav>
+
+        <main className="field-shell__main">
+          <OfflineBanner isOnline={isOnline} />
+
+          <InstallPromptBanner
+            installStatus={installStatus}
+            onInstall={onInstallPwa}
+          />
+
+          {swState.status === 'update-available' ? (
+            <div className="banner banner--info" role="status">
+              <span>Versi baru SiDANDI Field siap diterapkan.</span>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={onApplySwUpdate}
+              >
+                Perbarui
+              </button>
+            </div>
+          ) : null}
+
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -1,50 +1,324 @@
-import { tokenStore } from '@/auth/tokenStore';
+import { getOrCreateDeviceId } from '../auth/deviceId.ts';
+import { tokenStore } from '../auth/tokenStore.ts';
+import type { AuthSessionUser } from '../types/runtime.ts';
+
+export const FIELD_CLIENT_TYPE = 'field';
+export const FIELD_CSRF_HEADER_VALUE = 'SiDANDI-Field';
+export const FIELD_AUTH_REFRESH_PATH = '/api/v1/field/auth/refresh';
+export const FIELD_AUTH_LOGOUT_PATH = '/api/v1/field/auth/logout';
+export const FIELD_AUTH_LOGIN_PATH = '/api/auth/login';
+
+const SAFE_RETRY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const NO_REFRESH_PATHS = new Set([
+  FIELD_AUTH_REFRESH_PATH,
+  FIELD_AUTH_LOGOUT_PATH,
+  FIELD_AUTH_LOGIN_PATH,
+]);
 
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly isNetworkError: boolean;
 
-  constructor(message: string, status: number, code = 'API_ERROR') {
+  constructor(
+    message: string,
+    status: number,
+    code = 'API_ERROR',
+    isNetworkError = false,
+  ) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
     this.code = code;
+    this.isNetworkError = isNetworkError;
   }
 }
 
 export interface ApiRequestOptions {
-  readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  readonly method?: 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+  readonly skipAuth?: boolean;
+  readonly skipRefresh?: boolean;
+  /**
+   * Explicitly marks a mutation as safe to replay once after a 401 token refresh
+   * (e.g. when the caller supplies an Idempotency-Key or idempotent clientEventId).
+   * Unsafe mutations without idempotency are never automatically replayed.
+   */
+  readonly idempotent?: boolean;
+}
+
+export interface RefreshSuccessResult {
+  readonly ok: true;
+  readonly accessExpiresAt: string;
+  readonly user: AuthSessionUser;
+}
+
+export interface RefreshFailureResult {
+  readonly ok: false;
+  readonly reason: 'unauthorized' | 'network' | 'server' | 'invalid_response';
+  readonly error: ApiClientError;
+}
+
+export type RefreshResult = RefreshSuccessResult | RefreshFailureResult;
+
+interface BackendErrorShape {
+  readonly ok?: unknown;
+  readonly code?: unknown;
+  readonly error?: unknown;
+  readonly message?: unknown;
+}
+
+interface RefreshResponseShape {
+  readonly ok?: unknown;
+  readonly token?: unknown;
+  readonly accessExpiresAt?: unknown;
+  readonly clientType?: unknown;
+  readonly username?: unknown;
+  readonly role?: unknown;
+  readonly namaLengkap?: unknown;
 }
 
 /**
- * Same-origin HTTP boundary for future SiDANDI backend integration (Phase 2A+).
- *
- * - Always sends cookies via `credentials: 'include'` (D-1 Refresh Cookie).
- * - Attaches in-memory Bearer token when available (never from localStorage).
- * - Uses `cache: 'no-store'` so browser & Service Worker never cache API data.
- * - Does not hardcode or assume any unapproved API endpoints in Phase 0.
+ * Validates that a request path is strictly same-origin relative.
+ * Rejects absolute URLs (`https://...`), protocol-relative (`//evil.com`),
+ * and any scheme prefix before sending a request.
  */
-export async function apiRequest<TResponse>(
+export function assertSameOriginPath(path: string): void {
+  const trimmed = path.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ||
+    trimmed.includes('://')
+  ) {
+    throw new ApiClientError(
+      'Permintaan API Field hanya mengizinkan path same-origin relatif.',
+      0,
+      'CROSS_ORIGIN_REJECTED',
+    );
+  }
+}
+
+async function safeReadBodyText(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch {
+    return '';
+  }
+}
+
+function tryParseJson(text: string): unknown {
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export async function parseApiError(response: Response): Promise<ApiClientError> {
+  const rawText = await safeReadBodyText(response);
+  const parsed = tryParseJson(rawText);
+  if (parsed && typeof parsed === 'object') {
+    const body = parsed as BackendErrorShape;
+    const code =
+      typeof body.code === 'string' && body.code.trim()
+        ? body.code.trim()
+        : `HTTP_${response.status}`;
+    const message =
+      (typeof body.error === 'string' && body.error.trim()) ||
+      (typeof body.message === 'string' && body.message.trim()) ||
+      `HTTP ${response.status} ${response.statusText}`.trim();
+    return new ApiClientError(message, response.status, code);
+  }
+
+  const fallbackMsg =
+    rawText.trim().slice(0, 200) || `HTTP ${response.status} ${response.statusText}`.trim();
+  return new ApiClientError(fallbackMsg, response.status, `HTTP_${response.status}`);
+}
+
+function buildFieldHeaders(
+  callerHeaders: Readonly<Record<string, string>> | undefined,
+  options: { readonly includeBearer: boolean; readonly hasJsonBody: boolean },
+): Headers {
+  const headers = new Headers();
+  if (callerHeaders) {
+    for (const [k, v] of Object.entries(callerHeaders)) {
+      headers.set(k, v);
+    }
+  }
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+  headers.set('X-Client-Type', FIELD_CLIENT_TYPE);
+  headers.set('X-Device-Id', getOrCreateDeviceId());
+  headers.set('X-Requested-With', FIELD_CSRF_HEADER_VALUE);
+
+  if (options.hasJsonBody && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (options.includeBearer) {
+    const accessToken = tokenStore.getAccessToken();
+    if (accessToken) {
+      headers.set('Authorization', `Bearer ${accessToken}`);
+    } else {
+      headers.delete('Authorization');
+    }
+  } else {
+    headers.delete('Authorization');
+  }
+
+  return headers;
+}
+
+function isRequestSafeToRetryAfterRefresh(
+  method: string,
+  headers: Headers,
+  explicitIdempotent: boolean | undefined,
+): boolean {
+  if (SAFE_RETRY_METHODS.has(method)) return true;
+  if (explicitIdempotent === true) return true;
+  const idemHeader = headers.get('Idempotency-Key');
+  return Boolean(idemHeader && idemHeader.trim().length > 0);
+}
+
+let inFlightRefresh: Promise<RefreshResult> | null = null;
+
+async function executeRefreshRequest(): Promise<RefreshResult> {
+  const headers = buildFieldHeaders(undefined, {
+    includeBearer: false,
+    hasJsonBody: false,
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(FIELD_AUTH_REFRESH_PATH, {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers,
+    });
+  } catch {
+    return {
+      ok: false,
+      reason: 'network',
+      error: new ApiClientError(
+        'Tidak dapat terhubung ke server untuk memperbarui sesi.',
+        0,
+        'NETWORK_ERROR',
+        true,
+      ),
+    };
+  }
+
+  if (!response.ok) {
+    const apiErr = await parseApiError(response);
+    if (response.status === 401) {
+      tokenStore.clear('unauthenticated');
+      return { ok: false, reason: 'unauthorized', error: apiErr };
+    }
+    return { ok: false, reason: 'server', error: apiErr };
+  }
+
+  const rawText = await safeReadBodyText(response);
+  const parsed = tryParseJson(rawText);
+  if (!parsed || typeof parsed !== 'object') {
+    return {
+      ok: false,
+      reason: 'invalid_response',
+      error: new ApiClientError(
+        'Respons refresh sesi tidak valid.',
+        response.status,
+        'INVALID_REFRESH_RESPONSE',
+      ),
+    };
+  }
+
+  const data = parsed as RefreshResponseShape;
+  const token = typeof data.token === 'string' ? data.token.trim() : '';
+  const accessExpiresAt =
+    typeof data.accessExpiresAt === 'string' ? data.accessExpiresAt.trim() : '';
+  const expiresMs = Date.parse(accessExpiresAt);
+  const username = typeof data.username === 'string' ? data.username.trim() : '';
+  const role = typeof data.role === 'string' ? data.role.trim() : '';
+  const namaLengkap = typeof data.namaLengkap === 'string' ? data.namaLengkap : '';
+
+  if (
+    data.ok !== true ||
+    !token ||
+    !Number.isFinite(expiresMs) ||
+    data.clientType !== FIELD_CLIENT_TYPE ||
+    !username ||
+    !role
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid_response',
+      error: new ApiClientError(
+        'Respons refresh sesi tidak memenuhi kontrak SiDANDI Field.',
+        response.status,
+        'INVALID_REFRESH_RESPONSE',
+      ),
+    };
+  }
+
+  const user: AuthSessionUser = { username, role, namaLengkap };
+  tokenStore.setSession({
+    accessToken: token,
+    accessExpiresAt: new Date(expiresMs).toISOString(),
+    user,
+  });
+
+  return {
+    ok: true,
+    accessExpiresAt: new Date(expiresMs).toISOString(),
+    user,
+  };
+}
+
+/**
+ * Single-flight refresh coordinator.
+ *
+ * Concurrency guarantee:
+ * - At most one `POST /api/v1/field/auth/refresh` request is in flight at any time.
+ * - Concurrent startup bootstrap calls and simultaneous 401 API callers all await
+ *   the same promise and share the rotated access token.
+ */
+export function refreshAccessToken(): Promise<RefreshResult> {
+  if (inFlightRefresh) {
+    return inFlightRefresh;
+  }
+
+  const promise = executeRefreshRequest().finally(() => {
+    if (inFlightRefresh === promise) {
+      inFlightRefresh = null;
+    }
+  });
+  inFlightRefresh = promise;
+  return promise;
+}
+
+export function resetRefreshCoordinatorForTests(): void {
+  inFlightRefresh = null;
+}
+
+async function performRawFetch(
   path: string,
-  options: ApiRequestOptions = {},
-): Promise<TResponse> {
-  if (!path.startsWith('/')) {
-    throw new ApiClientError('API path must be a relative same-origin path.', 0, 'INVALID_PATH');
-  }
-
-  const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json');
-
-  const accessToken = tokenStore.getAccessToken();
-  if (accessToken) {
-    headers.set('Authorization', `Bearer ${accessToken}`);
-  }
+  method: string,
+  options: ApiRequestOptions,
+): Promise<Response> {
+  const hasJsonBody = options.body !== undefined;
+  const headers = buildFieldHeaders(options.headers, {
+    includeBearer: options.skipAuth !== true,
+    hasJsonBody,
+  });
 
   const init: RequestInit = {
-    method: options.method ?? 'GET',
+    method,
     credentials: 'include',
     cache: 'no-store',
     headers,
@@ -54,22 +328,90 @@ export async function apiRequest<TResponse>(
     init.signal = options.signal;
   }
 
-  if (options.body !== undefined) {
-    headers.set('Content-Type', 'application/json');
+  if (hasJsonBody) {
     init.body = JSON.stringify(options.body);
   }
 
-  const response = await fetch(path, init);
-  if (!response.ok) {
+  try {
+    return await fetch(path, init);
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
     throw new ApiClientError(
-      `HTTP ${response.status} ${response.statusText}`.trim(),
-      response.status,
+      'Permintaan jaringan gagal. Periksa koneksi Anda.',
+      0,
+      'NETWORK_ERROR',
+      true,
     );
+  }
+}
+
+/**
+ * Same-origin HTTP boundary for SiDANDI Field APIs.
+ *
+ * - Enforces same-origin relative paths only.
+ * - Always sends `credentials: 'include'`, `cache: 'no-store'`, and Field headers.
+ * - Coordinates single-flight refresh on 401 and retries safe or explicitly
+ *   idempotent requests at most once.
+ * - Never logs access tokens, refresh cookies, or credentials.
+ */
+export async function apiRequest<TResponse>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<TResponse> {
+  assertSameOriginPath(path);
+
+  const method = (options.method ?? 'GET').toUpperCase();
+  const basePathOnly = path.split('?')[0] ?? path;
+  const canAttemptRefresh =
+    options.skipRefresh !== true && !NO_REFRESH_PATHS.has(basePathOnly);
+
+  let response = await performRawFetch(path, method, options);
+
+  if (response.status === 401 && canAttemptRefresh) {
+    const refreshResult = await refreshAccessToken();
+    if (refreshResult.ok) {
+      const checkHeaders = buildFieldHeaders(options.headers, {
+        includeBearer: false,
+        hasJsonBody: options.body !== undefined,
+      });
+      if (isRequestSafeToRetryAfterRefresh(method, checkHeaders, options.idempotent)) {
+        // Retry at most once with freshly rotated in-memory Bearer token
+        response = await performRawFetch(path, method, options);
+      } else {
+        throw new ApiClientError(
+          'Sesi telah diperbarui, namun permintaan mutasi tidak diulang otomatis tanpa idempotency key.',
+          401,
+          'UNSAFE_RETRY_SKIPPED',
+        );
+      }
+    } else {
+      throw refreshResult.error;
+    }
+  }
+
+  if (!response.ok) {
+    throw await parseApiError(response);
   }
 
   if (response.status === 204) {
     return undefined as TResponse;
   }
 
-  return (await response.json()) as TResponse;
+  const rawText = await safeReadBodyText(response);
+  if (!rawText.trim()) {
+    return undefined as TResponse;
+  }
+
+  const parsed = tryParseJson(rawText);
+  if (parsed === null) {
+    throw new ApiClientError(
+      'Respons server bukan JSON yang valid.',
+      response.status,
+      'INVALID_JSON_RESPONSE',
+    );
+  }
+
+  return parsed as TResponse;
 }

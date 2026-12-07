@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 const BASE_PATH = '/field/';
+const DEFAULT_DEV_API_TARGET = 'http://127.0.0.1:3001';
+const DEV_API_TARGET = (process.env.SIDANDI_API_TARGET || DEFAULT_DEV_API_TARGET).trim();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function collectFiles(rootDir: string, currentDir = rootDir): string[] {
@@ -77,8 +79,15 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // Proxy to main SiDANDI backend can be enabled explicitly in Phase 2A+
-    // once /api/v1/field/* endpoints exist. No backend endpoints are assumed here.
+    // Same-origin dev proxy to local main SiDANDI backend (override via SIDANDI_API_TARGET).
+    // Preserves request headers and HttpOnly refresh cookies without hardcoding production URLs.
+    proxy: {
+      '/api': {
+        target: DEV_API_TARGET,
+        changeOrigin: false,
+        secure: false,
+      },
+    },
   },
   preview: {
     port: 4173,

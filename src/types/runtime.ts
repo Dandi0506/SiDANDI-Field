@@ -1,9 +1,24 @@
-export type AuthBoundaryStatus = 'unauthenticated' | 'not-connected';
+export type AuthBoundaryStatus =
+  | 'idle'
+  | 'bootstrapping'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'network-error'
+  | 'not-connected';
+
+export interface AuthSessionUser {
+  readonly username: string;
+  readonly role: string;
+  readonly namaLengkap: string;
+}
 
 export interface AuthBoundarySnapshot {
   readonly status: AuthBoundaryStatus;
   readonly storageMode: 'in-memory-only';
   readonly hasAccessToken: boolean;
+  readonly accessExpiresAt: string | null;
+  readonly user: AuthSessionUser | null;
+  readonly lastError: string | null;
 }
 
 export interface FeatureSlot {
