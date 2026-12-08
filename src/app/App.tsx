@@ -123,6 +123,7 @@ export function App() {
     screenContent = (
       <FieldHomePage
         fieldContext={fieldContext}
+        isOnline={isOnline}
         onNavigate={handleNavigate}
         onRefresh={handleRefreshContext}
       />

@@ -1,4 +1,5 @@
 import { FIELD_ROUTES } from '../app/router.ts';
+import { AttendanceSection } from '../components/AttendanceSection.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 import {
@@ -8,12 +9,14 @@ import {
 
 export interface FieldHomePageProps {
   readonly fieldContext: FieldContextSnapshot;
+  readonly isOnline: boolean;
   readonly onNavigate: (to: string) => void;
   readonly onRefresh: () => void;
 }
 
 export function FieldHomePage({
   fieldContext,
+  isOnline,
   onNavigate,
   onRefresh,
 }: FieldHomePageProps) {
@@ -229,6 +232,13 @@ export function FieldHomePage({
           </div>
         )}
       </section>
+
+      <AttendanceSection
+        key={selectedAssignment?.id ?? 'no-assignment'}
+        assignment={selectedAssignment}
+        employeeId={identity?.employeeId ?? null}
+        isOnline={isOnline}
+      />
     </div>
   );
 }

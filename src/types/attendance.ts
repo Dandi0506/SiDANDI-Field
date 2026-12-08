@@ -1,0 +1,111 @@
+export type AttendanceType = 'check_in' | 'check_out';
+
+export type GpsStatus = 'ok' | 'denied' | 'unavailable' | 'low_accuracy';
+
+export type AttendanceMethodKind =
+  | 'photo_selfie'
+  | 'photo_bypass'
+  | 'offline_fallback'
+  | 'biometric'
+  | 'digital_non_biometric'
+  | 'traditional';
+
+/**
+ * Conceptual extension point for future Face Recognition Biometric integration (Gates 1-5).
+ * Not implemented in Real Attendance MVP v1; kept decoupled so UI does not require rewrite.
+ */
+export interface BiometricExtensionSlot {
+  readonly enabled: false;
+  readonly biometricVerificationId: string | null;
+  readonly enrollmentState: 'not_implemented' | 'none' | 'pending_approval' | 'active' | 'revoked';
+  readonly livenessState: 'not_implemented' | 'idle' | 'passed' | 'failed';
+}
+
+export interface AttendanceRecord {
+  readonly id: string;
+  readonly client_event_id: string;
+  readonly company_id: string;
+  readonly employee_id: number;
+  readonly assignment_id: string;
+  readonly work_date: string;
+  readonly attendance_type: AttendanceType;
+  readonly paired_check_in_id: string | null;
+  readonly client_timestamp: string;
+  readonly server_received_at: string;
+  readonly timezone: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly accuracy_m: number | null;
+  readonly gps_status: GpsStatus;
+  readonly distance_from_site_m: number | null;
+  readonly media_id: string | null;
+  readonly photo_r2_key: string | null;
+  readonly photo_bypass_reason: string;
+  readonly verification_flags: ReadonlyArray<string>;
+  readonly project_code?: string | null;
+  readonly project_name?: string | null;
+}
+
+export interface UploadedFieldMedia {
+  readonly id: string;
+  readonly company_id: string;
+  readonly employee_id: number;
+  readonly r2_key: string;
+  readonly mime_type: 'image/jpeg' | 'image/webp';
+  readonly size_bytes: number;
+  readonly sha256: string;
+  readonly status: 'staged' | 'attached' | 'deleted';
+}
+
+export interface SubmitAttendanceInput {
+  readonly clientEventId: string;
+  readonly assignmentId: string;
+  readonly attendanceType: AttendanceType;
+  readonly clientTimestamp: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly accuracyM: number | null;
+  readonly gpsStatus: GpsStatus;
+  readonly mediaId?: string | null;
+  readonly photoBypassReason?: string;
+}
+
+export interface SubmitAttendanceResult {
+  readonly ok: true;
+  readonly status: 'applied' | 'duplicate';
+  readonly targetEntityId: string;
+  readonly record: AttendanceRecord | null;
+}
+
+export type OfflineQueueItemStatus = 'pending_sync' | 'sync_conflict' | 'sync_rejected';
+
+/**
+ * Non-biometric offline attendance event queued in IndexedDB.
+ * Security invariant: NEVER stores raw face images or biometric templates.
+ */
+export interface OfflineAttendanceQueueItem {
+  readonly clientEventId: string;
+  readonly assignmentId: string;
+  readonly companyId: string;
+  readonly employeeId: number;
+  readonly attendanceType: AttendanceType;
+  readonly clientTimestamp: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly accuracyM: number | null;
+  readonly gpsStatus: GpsStatus;
+  readonly photoBypassReason: string;
+  readonly localStatus: OfflineQueueItemStatus;
+  readonly lastError: string | null;
+  readonly createdAt: string;
+}
+
+export interface SyncBatchEventResult {
+  readonly clientEventId: string;
+  readonly kind: string;
+  readonly ok: boolean;
+  readonly status: number;
+  readonly code: string;
+  readonly targetEntityId: string | null;
+  readonly error?: string;
+}

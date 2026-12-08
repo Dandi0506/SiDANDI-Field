@@ -1,0 +1,202 @@
+import type {
+  AttendanceRecord,
+  AttendanceType,
+  BiometricExtensionSlot,
+} from '../types/attendance.ts';
+import type { FieldAssignment } from '../types/field.ts';
+
+const TIMEZONE_OFFSET_MINUTES: Readonly<Record<string, number>> = {
+  'Asia/Jakarta': 420,
+  'Asia/Makassar': 480,
+  'Asia/Jayapura': 540,
+};
+
+export type TodayAttendanceState = 'not_checked_in' | 'checked_in' | 'checked_out';
+
+export interface TodayAttendanceSummary {
+  readonly workDate: string;
+  readonly state: TodayAttendanceState;
+  readonly todayCheckIn: AttendanceRecord | null;
+  readonly todayCheckOut: AttendanceRecord | null;
+  readonly openCheckIn: AttendanceRecord | null;
+  readonly allowedNextAction: AttendanceType | null;
+}
+
+export interface DailyAttendanceHistoryRow {
+  readonly workDate: string;
+  readonly checkIn: AttendanceRecord | null;
+  readonly checkOut: AttendanceRecord | null;
+  readonly flags: ReadonlyArray<string>;
+  readonly distanceFromSiteM: number | null;
+}
+
+export const INITIAL_BIOMETRIC_EXTENSION_SLOT: BiometricExtensionSlot = {
+  enabled: false,
+  biometricVerificationId: null,
+  enrollmentState: 'not_implemented',
+  livenessState: 'not_implemented',
+};
+
+export function getProjectOffsetMinutes(timeZone: string | null | undefined): number {
+  const clean = (timeZone ?? '').trim();
+  return TIMEZONE_OFFSET_MINUTES[clean] ?? 420;
+}
+
+/**
+ * Formats a Date or ISO timestamp into YYYY-MM-DD in the project's Indonesian timezone
+ * (matches backend server/fieldLogic.mjs getLocalDateInTimezone).
+ */
+export function getProjectLocalDateYmd(
+  dateOrIso: Date | string,
+  timeZone = 'Asia/Jakarta',
+): string | null {
+  const dt = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+  if (Number.isNaN(dt.getTime())) return null;
+  const offsetMs = getProjectOffsetMinutes(timeZone) * 60 * 1000;
+  const shifted = new Date(dt.getTime() + offsetMs);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatTimeInProjectTz(
+  isoString: string | null | undefined,
+  timeZone = 'Asia/Jakarta',
+): string {
+  if (!isoString) return '—';
+  const dt = new Date(isoString);
+  if (Number.isNaN(dt.getTime())) return '—';
+  const offsetMs = getProjectOffsetMinutes(timeZone) * 60 * 1000;
+  const shifted = new Date(dt.getTime() + offsetMs);
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+/**
+ * Derives today's operational attendance state strictly from server records.
+ * Never fabricates pairing on the client: relies on `paired_check_in_id` from server.
+ */
+export function deriveTodayAttendanceSummary(
+  records: ReadonlyArray<AttendanceRecord>,
+  assignment: Pick<FieldAssignment, 'id' | 'project_timezone'>,
+  now: Date = new Date(),
+): TodayAttendanceSummary {
+  const tz = assignment.project_timezone || 'Asia/Jakarta';
+  const workDate = getProjectLocalDateYmd(now, tz) ?? '';
+
+  const scoped = records.filter((r) => r.assignment_id === assignment.id);
+  const pairedCheckInIds = new Set(
+    scoped
+      .filter((r) => r.attendance_type === 'check_out' && r.paired_check_in_id)
+      .map((r) => r.paired_check_in_id as string),
+  );
+
+  // Check if there is an open check-in within the last 18 hours (supports overnight shifts)
+  const cutoffMs = now.getTime() - 18 * 3600 * 1000;
+  const openCheckIn =
+    scoped
+      .filter(
+        (r) =>
+          r.attendance_type === 'check_in' &&
+          !pairedCheckInIds.has(r.id) &&
+          Date.parse(r.client_timestamp) >= cutoffMs,
+      )
+      .sort((a, b) => Date.parse(b.client_timestamp) - Date.parse(a.client_timestamp))[0] ??
+    null;
+
+  const todayCheckIn =
+    scoped.find((r) => r.work_date === workDate && r.attendance_type === 'check_in') ?? null;
+  const todayCheckOut =
+    scoped.find((r) => r.work_date === workDate && r.attendance_type === 'check_out') ?? null;
+
+  if (openCheckIn) {
+    return {
+      workDate,
+      state: 'checked_in',
+      todayCheckIn: todayCheckIn ?? openCheckIn,
+      todayCheckOut: null,
+      openCheckIn,
+      allowedNextAction: 'check_out',
+    };
+  }
+
+  if (todayCheckIn && todayCheckOut) {
+    return {
+      workDate,
+      state: 'checked_out',
+      todayCheckIn,
+      todayCheckOut,
+      openCheckIn: null,
+      allowedNextAction: null,
+    };
+  }
+
+  return {
+    workDate,
+    state: 'not_checked_in',
+    todayCheckIn: null,
+    todayCheckOut: null,
+    openCheckIn: null,
+    allowedNextAction: 'check_in',
+  };
+}
+
+export function groupAttendanceHistoryByDate(
+  records: ReadonlyArray<AttendanceRecord>,
+): ReadonlyArray<DailyAttendanceHistoryRow> {
+  const map = new Map<string, { checkIn: AttendanceRecord | null; checkOut: AttendanceRecord | null }>();
+
+  for (const rec of records) {
+    const entry = map.get(rec.work_date) ?? { checkIn: null, checkOut: null };
+    if (rec.attendance_type === 'check_in' && !entry.checkIn) {
+      entry.checkIn = rec;
+    } else if (rec.attendance_type === 'check_out' && !entry.checkOut) {
+      entry.checkOut = rec;
+    }
+    map.set(rec.work_date, entry);
+  }
+
+  return Array.from(map.entries())
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([workDate, pair]) => {
+      const flagSet = new Set<string>();
+      for (const f of pair.checkIn?.verification_flags ?? []) flagSet.add(f);
+      for (const f of pair.checkOut?.verification_flags ?? []) flagSet.add(f);
+      const distanceFromSiteM =
+        pair.checkIn?.distance_from_site_m ?? pair.checkOut?.distance_from_site_m ?? null;
+
+      return {
+        workDate,
+        checkIn: pair.checkIn,
+        checkOut: pair.checkOut,
+        flags: Array.from(flagSet),
+        distanceFromSiteM,
+      };
+    });
+}
+
+export function formatVerificationFlagLabel(flag: string): string {
+  switch (flag) {
+    case 'OUT_OF_GEOFENCE':
+      return 'Di Luar Geofence (Advisory)';
+    case 'PHOTO_BYPASSED':
+      return 'Tanpa Foto (Bypass Alasan)';
+    default:
+      return flag;
+  }
+}
+
+export function formatGpsStatusLabel(status: string): string {
+  switch (status) {
+    case 'ok':
+      return 'Lokasi Tersedia';
+    case 'denied':
+      return 'Izin Lokasi Ditolak (Advisory)';
+    case 'low_accuracy':
+      return 'Akurasi GPS Rendah (Advisory)';
+    default:
+      return 'Lokasi Tidak Tersedia (Advisory)';
+  }
+}
