@@ -31,6 +31,14 @@ import {
   syncAttendanceBatch,
   uploadAttendancePhoto,
 } from '../src/services/attendanceService.ts';
+import {
+  BIOMETRIC_ENROLL_PATH,
+  BIOMETRIC_RESET_PATH,
+  BIOMETRIC_STATUS_PATH,
+  enrollBiometricFace,
+  fetchBiometricStatus,
+  resetBiometricFace,
+} from '../src/services/biometricService.ts';
 import type {
   AttendanceRecord,
   OfflineAttendanceQueueItem,
@@ -585,5 +593,125 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
     );
     assert.ok(queueGuidance);
     assert.match(queueGuidance, /Operator\/Supervisor/i);
+  });
+
+  it('supports biometric face status, enrollment, reset, attendance payload, and UX error mappings', async () => {
+    const notEnrolledUx = mapFieldErrorToUx({
+      status: 409,
+      code: 'BIOMETRIC_NOT_ENROLLED',
+    });
+    assert.equal(notEnrolledUx.code, 'BIOMETRIC_NOT_ENROLLED');
+    assert.match(notEnrolledUx.message, /wajah/i);
+
+    const mismatchUx = mapFieldErrorToUx({
+      status: 403,
+      code: 'BIOMETRIC_MISMATCH',
+    });
+    assert.equal(mismatchUx.code, 'BIOMETRIC_MISMATCH');
+    assert.match(mismatchUx.guidance, /ulang|Profil/i);
+
+    assert.equal(
+      formatVerificationFlagLabel('BIOMETRIC_FACE_VERIFIED'),
+      'Biometrik Wajah Terverifikasi',
+    );
+
+    tokenStore.setSession({
+      accessToken: 'tok_bio_1',
+      accessExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+    });
+
+    const recordedRequests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      const body =
+        typeof init?.body === 'string'
+          ? (JSON.parse(init.body) as Record<string, unknown>)
+          : null;
+      recordedRequests.push({ url, method, body });
+
+      if (url === BIOMETRIC_STATUS_PATH) {
+        return jsonResponse({
+          ok: true,
+          enrolled: true,
+          modelVersion: 'face-api-128d-v1',
+          enrolledAt: '2026-12-08T10:00:00.000Z',
+          enrolledBy: 'employee_self',
+          canSelfEnroll: true,
+          canReset: true,
+          matchThreshold: 0.5,
+        });
+      }
+      if (url === BIOMETRIC_ENROLL_PATH) {
+        return jsonResponse({
+          ok: true,
+          enrolled: true,
+          employeeId: 42,
+          modelVersion: 'face-api-128d-v1',
+          enrolledBy: 'employee_self',
+          enrolledAt: '2026-12-08T10:05:00.000Z',
+        });
+      }
+      if (url.startsWith(BIOMETRIC_RESET_PATH)) {
+        return jsonResponse({
+          ok: true,
+          revoked: true,
+          employeeId: 42,
+        });
+      }
+      if (url === FIELD_ATTENDANCES_PATH) {
+        return jsonResponse({
+          ok: true,
+          status: 'applied',
+          targetEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          record: makeRecord({
+            attendance_method: 'biometric',
+            verification_level: 'biometric_verified',
+            review_status: 'auto_verified',
+            verification_flags: ['BIOMETRIC_FACE_VERIFIED'],
+          }),
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const status = await fetchBiometricStatus();
+    assert.equal(status.enrolled, true);
+    assert.equal(status.canSelfEnroll, true);
+
+    const sampleDescriptor = Array.from({ length: 128 }, () => 0.088);
+    const enrolled = await enrollBiometricFace({
+      descriptor: sampleDescriptor,
+      livenessPassed: true,
+      consentAccepted: true,
+    });
+    assert.equal(enrolled.enrolled, true);
+    assert.equal(recordedRequests[1]?.body?.consentAccepted, true);
+    assert.equal(recordedRequests[1]?.body?.livenessPassed, true);
+    assert.equal((recordedRequests[1]?.body?.descriptor as unknown[])?.length, 128);
+
+    const attendance = await submitAttendance({
+      assignmentId: '11111111-1111-4111-8111-111111111111',
+      attendanceType: 'check_in',
+      gpsStatus: 'locked',
+      lat: -6.2,
+      lng: 106.8,
+      accuracyM: 8,
+      clientTimestamp: '2026-12-08T01:00:00.000Z',
+      clientEventId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      faceDescriptor: sampleDescriptor,
+      livenessPassed: true,
+    });
+    assert.equal(attendance.status, 'applied');
+    assert.equal(attendance.record?.attendance_method, 'biometric');
+    assert.equal(attendance.record?.review_status, 'auto_verified');
+    assert.deepEqual(attendance.record?.verification_flags, ['BIOMETRIC_FACE_VERIFIED']);
+    assert.equal(recordedRequests[2]?.body?.livenessPassed, true);
+    assert.equal((recordedRequests[2]?.body?.faceDescriptor as unknown[])?.length, 128);
+
+    const revoked = await resetBiometricFace(42);
+    assert.equal(revoked.revoked, true);
+    assert.equal(recordedRequests[3]?.method, 'DELETE');
   });
 });

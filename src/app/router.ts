@@ -5,6 +5,7 @@ export const FIELD_BASE_PATH = '/field/';
 export const FIELD_ROUTES = {
   login: '/field/login',
   home: '/field/',
+  checkIn: '/field/check-in',
   projects: '/field/projects',
   teamEntry: '/field/team-entry',
   review: '/field/review',
@@ -14,6 +15,7 @@ export const FIELD_ROUTES = {
 export type FieldRouteId =
   | 'login'
   | 'home'
+  | 'check-in'
   | 'projects'
   | 'team-entry'
   | 'review'
@@ -93,6 +95,8 @@ export function resolveFieldRoute(rawPath: string): FieldRouteMatch {
       return { id: 'login', path: FIELD_ROUTES.login, isProtected: false };
     case FIELD_ROUTES.home:
       return { id: 'home', path: FIELD_ROUTES.home, isProtected: true };
+    case FIELD_ROUTES.checkIn:
+      return { id: 'check-in', path: FIELD_ROUTES.checkIn, isProtected: true };
     case FIELD_ROUTES.projects:
       return { id: 'projects', path: FIELD_ROUTES.projects, isProtected: true };
     case FIELD_ROUTES.teamEntry:

@@ -16,6 +16,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
 import { usePwaInstall } from '../hooks/usePwaInstall.ts';
 import { useServiceWorker } from '../hooks/useServiceWorker.ts';
 import { FieldHomePage } from '../pages/FieldHomePage.tsx';
+import { CheckInPage } from '../pages/CheckInPage.tsx';
 import { LoginPage } from '../pages/LoginPage.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { ProfilePage } from '../pages/ProfilePage.tsx';
@@ -160,6 +161,14 @@ export function App() {
         onRefresh={handleRefreshContext}
       />
     );
+  } else if (decision.route.id === 'check-in') {
+    screenContent = (
+      <CheckInPage
+        fieldContext={fieldContext}
+        isOnline={isOnline}
+        onNavigate={handleNavigate}
+      />
+    );
   } else if (decision.route.id === 'projects') {
     screenContent = (
       <ProjectsPage
@@ -189,6 +198,7 @@ export function App() {
       <ProfilePage
         authSnapshot={authSnapshot}
         fieldContext={fieldContext}
+        isOnline={isOnline}
         onLoggedOut={() => {
           fieldContextStore.reset();
           fieldRouter.navigate(FIELD_ROUTES.login, { replace: true });

@@ -13,6 +13,7 @@ const CACHE_NAME =
     : CACHE_VERSION;
 
 const FIELD_BASE = '/field/';
+const MODELS_CACHE_NAME = 'sidandi-field-models-v1';
 const APP_SHELL_URL = '/field/index.html';
 const OFFLINE_FALLBACK_URL = '/field/offline.html';
 
@@ -87,6 +88,13 @@ function isCacheableStaticFieldAsset(url) {
   );
 }
 
+function isCacheableBiometricModel(url) {
+  return (
+    url.origin === self.location.origin &&
+    url.pathname.startsWith('/field/models/')
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
@@ -121,6 +129,22 @@ self.addEventListener('fetch', (event) => {
             headers: { 'Content-Type': 'text/plain; charset=utf-8' },
           });
         }),
+    );
+    return;
+  }
+
+  // Local biometric model weights under /field/models/: cache-first in persistent model store
+  if (isCacheableBiometricModel(url)) {
+    event.respondWith(
+      caches.open(MODELS_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && response.type === 'basic') {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      }),
     );
     return;
   }

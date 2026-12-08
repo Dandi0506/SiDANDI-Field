@@ -366,10 +366,10 @@ describe('FE-2 — Operator Komputer Traditional Proposal & Resubmit', () => {
       makeIdentity({ isFieldOperator: false, isSupervisor: false, isOfficeAdmin: false }),
     );
     assert.deepEqual(employeeNav, FIELD_NAV_ITEMS);
-    assert.equal(employeeNav.length, 3);
+    assert.equal(employeeNav.length, 4);
 
     const operatorNav = resolveFieldNavItems(makeIdentity({ isFieldOperator: true }));
-    assert.equal(operatorNav.length, 4);
+    assert.equal(operatorNav.length, 5);
     assert.equal(operatorNav.some((item) => item.href === FIELD_ROUTES.teamEntry), true);
 
     assert.equal(resolveFieldRoute('/field/team-entry').id, 'team-entry');

@@ -226,6 +226,18 @@ const KNOWN_ERROR_UX: Readonly<Record<string, Omit<FieldErrorUx, 'code'>>> = {
     guidance: 'Coba upload ulang beberapa saat lagi atau gunakan alasan bypass foto jika mendesak.',
     retryable: true,
   },
+  BIOMETRIC_NOT_ENROLLED: {
+    title: 'Wajah Belum Terdaftar',
+    message: 'Wajah Anda belum terdaftar untuk verifikasi biometrik.',
+    guidance: 'Daftarkan wajah Anda di menu Profil (Pendaftaran Wajah), atau pilih mode Foto Bukti Digital.',
+    retryable: false,
+  },
+  BIOMETRIC_MISMATCH: {
+    title: 'Wajah Tidak Cocok',
+    message: 'Wajah pada kamera tidak cocok dengan data wajah terdaftar.',
+    guidance: 'Pastikan pencahayaan cukup, lepas masker/kacamata gelap, lalu coba ulang atau gunakan Foto Bukti Digital.',
+    retryable: false,
+  },
 };
 
 export function mapFieldErrorToUx(input: MapFieldErrorInput): FieldErrorUx {

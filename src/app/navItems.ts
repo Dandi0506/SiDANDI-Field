@@ -2,13 +2,14 @@ import { FIELD_ROUTES, type FieldRouteId } from './router.ts';
 import type { FieldUserIdentity } from '../types/field.ts';
 
 export interface NavItem {
-  readonly id: Extract<FieldRouteId, 'home' | 'projects' | 'team-entry' | 'review' | 'profile'>;
+  readonly id: Extract<FieldRouteId, 'home' | 'check-in' | 'projects' | 'team-entry' | 'review' | 'profile'>;
   readonly label: string;
   readonly href: string;
 }
 
 export const FIELD_NAV_ITEMS: readonly NavItem[] = [
   { id: 'home', label: 'Beranda', href: FIELD_ROUTES.home },
+  { id: 'check-in', label: 'Absen', href: FIELD_ROUTES.checkIn },
   { id: 'projects', label: 'Proyek', href: FIELD_ROUTES.projects },
   { id: 'profile', label: 'Profil', href: FIELD_ROUTES.profile },
 ] as const;
@@ -29,16 +30,16 @@ export function canAccessSupervisorReview(
 }
 
 /**
- * Implements `OOD-FE-3 = Opsi A LOCKED`:
- * - Ordinary employees: 3 base tabs (`Beranda`, `Proyek`, `Profil`)
- * - Operator/Admin (non-Supervisor): 4 tabs (+ `Catat Tim`)
- * - Supervisor: 5 tabs (+ `Catat Tim`, `Review Tim`)
+ * - Ordinary employees: 4 base tabs (`Beranda`, `Absen`, `Proyek`, `Profil`)
+ * - Operator/Admin (non-Supervisor): 5 tabs (+ `Catat Tim`)
+ * - Supervisor: 6 tabs (+ `Catat Tim`, `Review Tim`)
  */
 export function resolveFieldNavItems(
   identity?: FieldUserIdentity | null,
 ): readonly NavItem[] {
   const items: NavItem[] = [
     { id: 'home', label: 'Beranda', href: FIELD_ROUTES.home },
+    { id: 'check-in', label: 'Absen', href: FIELD_ROUTES.checkIn },
     { id: 'projects', label: 'Proyek', href: FIELD_ROUTES.projects },
   ];
 

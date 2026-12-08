@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BiometricEnrollmentCard } from '../components/BiometricEnrollmentCard.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { type FieldLogoutResult, logoutField } from '../services/authService.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
@@ -7,6 +8,7 @@ import type { AuthBoundarySnapshot } from '../types/runtime.ts';
 export interface ProfilePageProps {
   readonly authSnapshot: AuthBoundarySnapshot;
   readonly fieldContext: FieldContextSnapshot;
+  readonly isOnline?: boolean;
   readonly onLoggedOut: () => void;
   readonly performLogout?: () => Promise<FieldLogoutResult>;
 }
@@ -14,6 +16,7 @@ export interface ProfilePageProps {
 export function ProfilePage({
   authSnapshot,
   fieldContext,
+  isOnline = true,
   onLoggedOut,
   performLogout = logoutField,
 }: ProfilePageProps) {
@@ -143,6 +146,11 @@ export function ProfilePage({
           </button>
         </div>
       </section>
+
+      <BiometricEnrollmentCard
+        isOnline={isOnline}
+        hasEmployee={Boolean(identity && identity.employeeId !== null)}
+      />
     </div>
   );
 }

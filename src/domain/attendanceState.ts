@@ -261,6 +261,10 @@ export function formatVerificationFlagLabel(flag: string): string {
       return 'Di Luar Geofence (Advisory)';
     case 'PHOTO_BYPASSED':
       return 'Tanpa Foto (Bypass Alasan)';
+    case 'BIOMETRIC_FACE_VERIFIED':
+      return 'Biometrik Wajah Terverifikasi';
+    case 'GPS_UNAVAILABLE':
+      return 'Lokasi GPS Tidak Tersedia';
     default:
       return flag;
   }

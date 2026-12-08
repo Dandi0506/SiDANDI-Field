@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { generateSecureUuidV4 } from '../auth/deviceId.ts';
 import {
-  INITIAL_BIOMETRIC_EXTENSION_SLOT,
   classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
   filterPendingOfflineQueue,
@@ -23,6 +22,8 @@ import {
   syncAttendanceBatch,
   uploadAttendancePhoto,
 } from '../services/attendanceService.ts';
+import { verifyAndExtractFaceFromVideo } from '../services/biometricFaceEngine.ts';
+import { fetchBiometricStatus } from '../services/biometricService.ts';
 import {
   enqueueOfflineAttendance,
   isIndexedDbSupported,
@@ -32,6 +33,7 @@ import {
 } from '../storage/indexedDb.ts';
 import type {
   AttendanceRecord,
+  BiometricStatusSnapshot,
   GpsStatus,
   OfflineAttendanceQueueItem,
 } from '../types/attendance.ts';
@@ -42,6 +44,7 @@ export interface AttendanceSectionProps {
   readonly assignment: FieldAssignment | null;
   readonly employeeId: number | null;
   readonly isOnline: boolean;
+  readonly onNavigateProfile?: () => void;
 }
 
 interface GpsReading {
@@ -57,26 +60,28 @@ const INITIAL_GPS: GpsReading = {
   lat: null,
   lng: null,
   accuracyM: null,
-  note: 'Lokasi belum diambil (bersifat pendukung / advisory).',
+  note: 'Lokasi GPS belum diambil (opsional / pendukung).',
 };
 
 const BYPASS_PRESETS = [
   'Kamera perangkat tidak tersedia / bermasalah',
   'Kondisi pencahayaan / lapangan tidak memungkinkan foto',
-  'Jalur non-foto sementara (menunggu dukungan digital non-biometrik backend)',
+  'Sinyal lemah — absen cepat tanpa foto',
 ] as const;
 
-type ProofMode = 'photo' | 'bypass';
+type ProofMode = 'biometric' | 'photo' | 'bypass';
 
 export function AttendanceSection({
   assignment,
   employeeId,
   isOnline,
+  onNavigateProfile,
 }: AttendanceSectionProps) {
   const [records, setRecords] = useState<ReadonlyArray<AttendanceRecord>>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatusSnapshot | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<ReadonlyArray<OfflineAttendanceQueueItem>>([]);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -91,13 +96,14 @@ export function AttendanceSection({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [capturedPhotoDataUrl, setCapturedPhotoDataUrl] = useState<string | null>(null);
 
+  const [biometricScanning, setBiometricScanning] = useState<boolean>(false);
+  const [biometricProgress, setBiometricProgress] = useState<string | null>(null);
+  const [verifiedDescriptor, setVerifiedDescriptor] = useState<ReadonlyArray<number> | null>(null);
+
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [unknownOutcomeEventId, setUnknownOutcomeEventId] = useState<string | null>(null);
-
-  // Reserved extension point for future Face Recognition Biometric integration (Gates 1-5)
-  const biometricSlot = INITIAL_BIOMETRIC_EXTENSION_SLOT;
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -175,13 +181,17 @@ export function AttendanceSection({
     const run = async () => {
       if (!assignment || !employeeId) return;
       try {
-        const items = await fetchAttendances({
-          assignmentId: assignment.id,
-          employeeId,
-        });
+        const [items, bioSnap] = await Promise.all([
+          fetchAttendances({ assignmentId: assignment.id, employeeId }),
+          isOnline ? fetchBiometricStatus().catch(() => null) : Promise.resolve(null),
+        ]);
         if (active) {
           setRecords(items);
           setLoadError(null);
+          setBiometricStatus(bioSnap);
+          if (bioSnap?.enrolled && isOnline) {
+            setProofMode('biometric');
+          }
         }
       } catch (err) {
         if (active) {
@@ -205,7 +215,7 @@ export function AttendanceSection({
     return () => {
       active = false;
     };
-  }, [assignment, employeeId]);
+  }, [assignment, employeeId, isOnline]);
 
   const handleReadGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -214,7 +224,7 @@ export function AttendanceSection({
         lat: null,
         lng: null,
         accuracyM: null,
-        note: 'Perangkat/browser tidak mendukung geolocation. Absensi tetap dapat dilanjutkan.',
+        note: 'Perangkat tidak mendukung lokasi GPS. Absensi tetap dapat dilanjutkan.',
       });
       return;
     }
@@ -233,8 +243,8 @@ export function AttendanceSection({
           accuracyM: accuracy,
           note:
             accuracy !== null
-              ? `Akurasi ±${accuracy} m (sinyal pendukung, tidak memblokir absensi).`
-              : 'Koordinat diperoleh (sinyal pendukung).',
+              ? `Akurasi lokasi ±${accuracy} m.`
+              : 'Koordinat lokasi diperoleh.',
         });
         setGpsLoading(false);
       },
@@ -246,7 +256,7 @@ export function AttendanceSection({
           lng: null,
           accuracyM: null,
           note: denied
-            ? 'Izin lokasi ditolak. Absensi tetap dapat dilanjutkan tanpa GPS.'
+            ? 'Izin lokasi ditolak. Absensi tetap dapat dilanjutkan.'
             : 'Lokasi belum dapat diperoleh. Absensi tetap dapat dilanjutkan.',
         });
         setGpsLoading(false);
@@ -258,13 +268,15 @@ export function AttendanceSection({
   const handleOpenCamera = async () => {
     setCameraError(null);
     setCapturedPhotoDataUrl(null);
+    setVerifiedDescriptor(null);
+    setBiometricProgress(null);
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
       setCameraError(
-        'Kamera tidak tersedia pada browser ini. Anda dapat langsung menggunakan jalur Tanpa Foto (Bypass Alasan).',
+        'Kamera tidak tersedia pada browser ini. Gunakan mode Tanpa Foto bila mendesak.',
       );
       return;
     }
@@ -282,8 +294,8 @@ export function AttendanceSection({
       const denied = err instanceof Error && err.name === 'NotAllowedError';
       setCameraError(
         denied
-          ? 'Izin kamera ditolak. Anda dapat menggunakan jalur Tanpa Foto (Bypass Alasan).'
-          : 'Kamera gagal dibuka. Anda dapat menggunakan jalur Tanpa Foto (Bypass Alasan).',
+          ? 'Izin kamera ditolak. Aktifkan izin kamera atau gunakan mode Tanpa Foto.'
+          : 'Kamera gagal dibuka. Gunakan mode Tanpa Foto bila kamera bermasalah.',
       );
     }
   };
@@ -291,7 +303,7 @@ export function AttendanceSection({
   const handleCapturePhoto = () => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
-      setCameraError('Stream kamera belum siap. Coba lagi sebentar.');
+      setCameraError('Kamera belum siap. Coba lagi sebentar.');
       return;
     }
     const maxWidth = 640;
@@ -311,6 +323,29 @@ export function AttendanceSection({
     const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
     setCapturedPhotoDataUrl(dataUrl);
     stopCamera();
+  };
+
+  const handleScanBiometric = async () => {
+    const video = videoRef.current;
+    if (!video || biometricScanning) return;
+    setBiometricScanning(true);
+    setCameraError(null);
+    setBiometricProgress('Mempersiapkan pemindaian wajah…');
+    try {
+      const captured = await verifyAndExtractFaceFromVideo(video, setBiometricProgress);
+      setVerifiedDescriptor(captured.descriptor);
+      setCapturedPhotoDataUrl(captured.photoDataUrl);
+      stopCamera();
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memverifikasi wajah. Coba ulang atau gunakan Foto Selfie.',
+      );
+    } finally {
+      setBiometricScanning(false);
+      setBiometricProgress(null);
+    }
   };
 
   if (!assignment || !employeeId) {
@@ -337,6 +372,7 @@ export function AttendanceSection({
   const tz = assignment.project_timezone || 'Asia/Jakarta';
   const nextAction = summary.allowedNextAction;
   const nextActionLabel = nextAction === 'check_out' ? 'Check-Out' : 'Check-In';
+  const effectiveOnlineMode: ProofMode = isOnline ? proofMode : 'bypass';
 
   const handleSubmit = async (retryEventId?: string) => {
     if (!nextAction || submitting) return;
@@ -345,12 +381,16 @@ export function AttendanceSection({
     setSubmitSuccess(null);
 
     const trimmedReason = bypassReason.trim();
-    if (isOnline && proofMode === 'photo' && !capturedPhotoDataUrl) {
-      setSubmitError('Ambil foto selfie terlebih dahulu, atau pilih jalur Tanpa Foto (Bypass Alasan).');
+    if (effectiveOnlineMode === 'biometric' && !verifiedDescriptor) {
+      setSubmitError('Lakukan pemindaian wajah terlebih dahulu sebelum mencatat absensi.');
       return;
     }
-    if ((proofMode === 'bypass' || !isOnline) && !trimmedReason) {
-      setSubmitError('Isi alasan terlebih dahulu sebelum mencatat absensi tanpa foto.');
+    if (effectiveOnlineMode === 'photo' && !capturedPhotoDataUrl) {
+      setSubmitError('Ambil foto selfie terlebih dahulu, atau pilih metode Tanpa Foto.');
+      return;
+    }
+    if (effectiveOnlineMode === 'bypass' && !trimmedReason) {
+      setSubmitError('Pilih alasan terlebih dahulu sebelum mencatat absensi tanpa foto.');
       return;
     }
 
@@ -360,7 +400,7 @@ export function AttendanceSection({
     if (!isOnline) {
       if (!isIndexedDbSupported()) {
         setSubmitError(
-          'Browser tidak mendukung IndexedDB untuk antrean offline. Gunakan jalur absensi tradisional melalui Supervisor.',
+          'Browser tidak mendukung penyimpanan lokal (IndexedDB) untuk antrean offline.',
         );
         return;
       }
@@ -385,7 +425,7 @@ export function AttendanceSection({
         await enqueueOfflineAttendance(queued);
         await loadOfflineQueue();
         setSubmitSuccess(
-          `${nextActionLabel} disimpan ke antrean offline lokal (status: Menunggu Sinkronisasi — belum terverifikasi server).`,
+          `${nextActionLabel} disimpan ke antrean offline lokal (Menunggu Sinkronisasi saat koneksi kembali).`,
         );
       } catch {
         setSubmitError('Gagal menyimpan antrean offline di perangkat.');
@@ -399,7 +439,10 @@ export function AttendanceSection({
     setUnknownOutcomeEventId(null);
     try {
       let mediaId: string | null = null;
-      if (proofMode === 'photo' && capturedPhotoDataUrl) {
+      if (
+        (effectiveOnlineMode === 'photo' || effectiveOnlineMode === 'biometric') &&
+        capturedPhotoDataUrl
+      ) {
         const uploaded = await uploadAttendancePhoto({
           companyId: assignment.company_id,
           dataBase64: capturedPhotoDataUrl,
@@ -418,25 +461,31 @@ export function AttendanceSection({
         gpsStatus: gps.status,
         mediaId,
         ...(mediaId ? {} : { photoBypassReason: trimmedReason }),
+        ...(effectiveOnlineMode === 'biometric' && verifiedDescriptor
+          ? { faceDescriptor: verifiedDescriptor, livenessPassed: true }
+          : {}),
       });
 
       setCapturedPhotoDataUrl(null);
+      setVerifiedDescriptor(null);
       const distanceNote =
         result.record?.distance_from_site_m !== null &&
         result.record?.distance_from_site_m !== undefined
-          ? ` (jarak lokasi: ${result.record.distance_from_site_m} m)`
+          ? ` • jarak ${result.record.distance_from_site_m} m`
           : '';
+      const bioNote =
+        result.record?.attendance_method === 'biometric' ? ' (Wajah Terverifikasi)' : '';
       setSubmitSuccess(
         result.status === 'duplicate'
-          ? `${nextActionLabel} sudah tercatat sebelumnya (idempotent, tidak ada duplikasi).`
-          : `${nextActionLabel} berhasil dicatat oleh server${distanceNote}.`,
+          ? `${nextActionLabel} sudah tercatat sebelumnya (idempotent).`
+          : `${nextActionLabel} berhasil dicatat${bioNote}${distanceNote}.`,
       );
       await refreshAttendances();
     } catch (err) {
       if (err instanceof ApiClientError && err.isNetworkError) {
         setUnknownOutcomeEventId(clientEventId);
         setSubmitError(
-          'Koneksi terputus saat mengirim absensi. Hasil di server belum diketahui — periksa status absensi terlebih dahulu sebelum mengirim ulang dengan ID yang sama.',
+          'Koneksi terputus saat mengirim absensi. Periksa status server sebelum mengirim ulang dengan ID yang sama.',
         );
       } else if (err instanceof ApiClientError) {
         const ux = mapFieldErrorToUx({
@@ -475,32 +524,21 @@ export function AttendanceSection({
           await removeOfflineAttendance(r.clientEventId);
           appliedCount += 1;
         } else if (disposition === 'pending_sync') {
+          await updateOfflineAttendanceStatus(r.clientEventId, 'pending_sync', formattedError);
           retryableCount += 1;
-          await updateOfflineAttendanceStatus(
-            r.clientEventId,
-            'pending_sync',
-            formattedError,
-          );
         } else {
+          await updateOfflineAttendanceStatus(r.clientEventId, disposition, formattedError);
           failedCount += 1;
-          await updateOfflineAttendanceStatus(
-            r.clientEventId,
-            disposition,
-            formattedError,
-          );
         }
       }
 
       await loadOfflineQueue();
-      await refreshAttendances();
-      if (failedCount === 0 && retryableCount === 0) {
-        setSyncMessage(`Sinkronisasi selesai: ${appliedCount} catatan diterima server.`);
-      } else {
-        const notes: string[] = [`${appliedCount} diterima`];
-        if (retryableCount > 0) notes.push(`${retryableCount} menunggu coba ulang`);
-        if (failedCount > 0) notes.push(`${failedCount} perlu perhatian`);
-        setSyncMessage(`Sinkronisasi parsial: ${notes.join(', ')}.`);
+      if (appliedCount > 0) {
+        await refreshAttendances();
       }
+      setSyncMessage(
+        `Sinkronisasi selesai: ${appliedCount} diterima, ${retryableCount} menunggu ulang, ${failedCount} ditolak/konflik.`,
+      );
     } catch (err) {
       if (err instanceof ApiClientError) {
         const ux = mapFieldErrorToUx({
@@ -541,63 +579,41 @@ export function AttendanceSection({
       <section className="card" aria-labelledby="attendance-overview-heading">
         <div className="card__head-row">
           <div>
-            <p className="card__eyebrow">Absensi Lapangan ({summary.workDate || '—'})</p>
+            <p className="card__eyebrow">Absensi ({summary.workDate || '—'})</p>
             <h2 id="attendance-overview-heading" className="card__title">
-              Status Absensi Hari Ini
+              {nextAction ? `Catat ${nextActionLabel}` : 'Absensi Hari Ini Selesai'}
             </h2>
           </div>
           <StatusBadge label={statusBadge.label} tone={statusBadge.tone} />
         </div>
 
-        <ul className="kv-list">
-          <li className="kv-row">
-            <span className="kv-row__label">Check-In</span>
-            <span className="kv-row__value mono">
+        <div className="today-kpi-grid">
+          <div className="today-kpi">
+            <span className="today-kpi__label">Masuk</span>
+            <strong className="today-kpi__value mono">
               {formatTimeInProjectTz(summary.todayCheckIn?.client_timestamp, tz)}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Check-Out</span>
-            <span className="kv-row__value mono">
+            </strong>
+          </div>
+          <div className="today-kpi">
+            <span className="today-kpi__label">Pulang</span>
+            <strong className="today-kpi__value mono">
               {formatTimeInProjectTz(summary.todayCheckOut?.client_timestamp, tz)}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Status Koneksi</span>
-            <span className="kv-row__value">{isOnline ? 'Online' : 'Offline'}</span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Antrean Offline Lokal</span>
-            <span className="kv-row__value mono">
-              {offlineQueue.length > 0
-                ? `${pendingQueue.length} pending, ${attentionQueue.length} perlu perhatian`
-                : '0 (tersinkron)'}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Lokasi GPS (Advisory)</span>
-            <span className="kv-row__value">{formatGpsStatusLabel(gps.status)}</span>
-          </li>
-        </ul>
+            </strong>
+          </div>
+        </div>
 
-        <p className="attendance__hint">{gps.note}</p>
-
-        <div className="action-grid">
+        <div className="gps-strip">
+          <div className="gps-strip__info">
+            <span className="gps-strip__label">{formatGpsStatusLabel(gps.status)}</span>
+            <span className="attendance__hint">{gps.note}</span>
+          </div>
           <button
             type="button"
             className="btn btn--secondary"
             disabled={gpsLoading}
             onClick={handleReadGps}
           >
-            {gpsLoading ? 'Mengambil GPS…' : 'Perbarui Lokasi GPS'}
-          </button>
-          <button
-            type="button"
-            className="btn btn--secondary"
-            disabled={loading}
-            onClick={() => void refreshAttendances()}
-          >
-            {loading ? 'Memuat…' : 'Muat Ulang Status'}
+            {gpsLoading ? 'Mengambil…' : 'Ambil GPS'}
           </button>
         </div>
 
@@ -616,11 +632,6 @@ export function AttendanceSection({
                 tone={pendingQueue.length > 0 ? 'warn' : 'err'}
               />
             </div>
-            <p className="card__desc">
-              {pendingQueue.length > 0
-                ? 'Catatan pending belum berstatus terverifikasi server hingga sinkronisasi berhasil.'
-                : 'Semua catatan tersisa gagal disinkronkan (konflik/ditolak) dan tidak dikirim ulang otomatis.'}
-            </p>
             {attentionQueue.length > 0 ? (
               <ul className="assignment-list attendance__spacer">
                 {attentionQueue.map((item) => {
@@ -628,12 +639,10 @@ export function AttendanceSection({
                   return (
                     <li key={item.clientEventId} className="assignment-item">
                       <div className="assignment-item__head">
-                        <div>
-                          <span className="assignment-item__code mono">
-                            {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
-                            {formatTimeInProjectTz(item.clientTimestamp, tz)}
-                          </span>
-                        </div>
+                        <span className="assignment-item__code mono">
+                          {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
+                          {formatTimeInProjectTz(item.clientTimestamp, tz)}
+                        </span>
                         <StatusBadge
                           label={item.localStatus === 'sync_conflict' ? 'Konflik' : 'Ditolak'}
                           tone="err"
@@ -642,9 +651,7 @@ export function AttendanceSection({
                       <p className="attendance__hint" role="alert">
                         {item.lastError || 'Gagal disinkronkan oleh server.'}
                       </p>
-                      {guidance ? (
-                        <p className="attendance__hint">{guidance}</p>
-                      ) : null}
+                      {guidance ? <p className="attendance__hint">{guidance}</p> : null}
                       <div className="card__footer">
                         <button
                           type="button"
@@ -685,32 +692,150 @@ export function AttendanceSection({
 
         {nextAction ? (
           <div className="attendance__action-panel">
-            <div className="attendance__mode-tabs" role="tablist" aria-label="Metode bukti absensi">
+            <div
+              className="attendance__mode-tabs attendance__mode-tabs--3"
+              role="tablist"
+              aria-label="Metode bukti absensi"
+            >
               <button
                 type="button"
                 role="tab"
-                aria-selected={proofMode === 'photo'}
-                className={`attendance__tab ${proofMode === 'photo' ? 'attendance__tab--active' : ''}`}
+                aria-selected={effectiveOnlineMode === 'biometric'}
+                className={`attendance__tab ${effectiveOnlineMode === 'biometric' ? 'attendance__tab--active' : ''}`}
                 disabled={!isOnline}
-                onClick={() => setProofMode('photo')}
+                onClick={() => {
+                  stopCamera();
+                  setCapturedPhotoDataUrl(null);
+                  setVerifiedDescriptor(null);
+                  setProofMode('biometric');
+                }}
+              >
+                Wajah Biometrik
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveOnlineMode === 'photo'}
+                className={`attendance__tab ${effectiveOnlineMode === 'photo' ? 'attendance__tab--active' : ''}`}
+                disabled={!isOnline}
+                onClick={() => {
+                  stopCamera();
+                  setVerifiedDescriptor(null);
+                  setProofMode('photo');
+                }}
               >
                 Foto Selfie
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={proofMode === 'bypass'}
-                className={`attendance__tab ${proofMode === 'bypass' ? 'attendance__tab--active' : ''}`}
+                aria-selected={effectiveOnlineMode === 'bypass'}
+                className={`attendance__tab ${effectiveOnlineMode === 'bypass' ? 'attendance__tab--active' : ''}`}
                 onClick={() => {
                   stopCamera();
+                  setVerifiedDescriptor(null);
                   setProofMode('bypass');
                 }}
               >
-                Tanpa Foto (Alasan)
+                Tanpa Foto
               </button>
             </div>
 
-            {isOnline && proofMode === 'photo' ? (
+            {effectiveOnlineMode === 'biometric' ? (
+              <div className="attendance__camera-box">
+                {!biometricStatus?.enrolled ? (
+                  <div className="attendance__bypass-box">
+                    <p className="attendance__hint">
+                      Wajah Anda belum terdaftar. Daftarkan wajah sekali di Profil untuk memakai mode
+                      verifikasi biometrik, atau pakai tab <b>Foto Selfie</b> sementara.
+                    </p>
+                    {onNavigateProfile ? (
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--block"
+                        onClick={onNavigateProfile}
+                      >
+                        Daftarkan Wajah di Profil →
+                      </button>
+                    ) : null}
+                  </div>
+                ) : cameraActive ? (
+                  <>
+                    <div className="attendance__viewport">
+                      <video
+                        ref={videoRef}
+                        className="attendance__video"
+                        autoPlay
+                        playsInline
+                        muted
+                      />
+                      <div className="attendance__face-guide" aria-hidden="true" />
+                    </div>
+                    {biometricProgress ? (
+                      <div className="banner banner--info" role="status">
+                        <span>{biometricProgress}</span>
+                      </div>
+                    ) : (
+                      <p className="attendance__hint">
+                        Arahkan wajah ke bingkai oval, lalu tekan Pindai & kedipkan mata perlahan.
+                      </p>
+                    )}
+                    <div className="action-grid">
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        disabled={biometricScanning}
+                        onClick={() => void handleScanBiometric()}
+                      >
+                        {biometricScanning ? 'Memverifikasi…' : 'Pindai Wajah'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={biometricScanning}
+                        onClick={stopCamera}
+                      >
+                        Tutup Kamera
+                      </button>
+                    </div>
+                  </>
+                ) : verifiedDescriptor && capturedPhotoDataUrl ? (
+                  <>
+                    <div className="attendance__viewport">
+                      <img
+                        src={capturedPhotoDataUrl}
+                        alt="Wajah terverifikasi untuk absensi"
+                        className="attendance__preview-img"
+                      />
+                    </div>
+                    <div className="banner banner--info" role="status">
+                      <span>Wajah aktif berhasil dipindai. Tekan tombol di bawah untuk mencatat absen.</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--block"
+                      onClick={() => void handleOpenCamera()}
+                    >
+                      Pindai Ulang Wajah
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--block"
+                    onClick={() => void handleOpenCamera()}
+                  >
+                    Buka Kamera Verifikasi Wajah
+                  </button>
+                )}
+
+                {cameraError ? (
+                  <div className="banner banner--warn" role="alert">
+                    <span>{cameraError}</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : effectiveOnlineMode === 'photo' ? (
               <div className="attendance__camera-box">
                 {cameraActive ? (
                   <>
@@ -763,7 +888,7 @@ export function AttendanceSection({
                     className="btn btn--secondary btn--block"
                     onClick={() => void handleOpenCamera()}
                   >
-                    Buka Kamera Depan
+                    Buka Kamera Selfie
                   </button>
                 )}
 
@@ -776,7 +901,7 @@ export function AttendanceSection({
             ) : (
               <div className="attendance__bypass-box">
                 <label className="attendance__field">
-                  <span className="kv-row__label">Alasan Tanpa Foto (Kontrak API Saat Ini)</span>
+                  <span className="kv-row__label">Alasan Tanpa Foto</span>
                   <select
                     className="attendance__select"
                     value={bypassReason}
@@ -790,8 +915,7 @@ export function AttendanceSection({
                   </select>
                 </label>
                 <p className="attendance__hint">
-                  Jalur ini tidak diberi label verifikasi biometrik. Jika perangkat tidak memungkinkan
-                  pencatatan digital, gunakan jalur absensi tradisional melalui Supervisor.
+                  Absensi tetap tersimpan dan dapat ditinjau oleh Supervisor proyek.
                 </p>
               </div>
             )}
@@ -825,14 +949,18 @@ export function AttendanceSection({
               <button
                 type="button"
                 className="btn btn--primary btn--block"
-                disabled={submitting}
+                disabled={
+                  submitting ||
+                  biometricScanning ||
+                  (effectiveOnlineMode === 'biometric' && !verifiedDescriptor)
+                }
                 onClick={() => void handleSubmit()}
               >
                 {submitting
                   ? `Memproses ${nextActionLabel}…`
                   : isOnline
                     ? `Catat ${nextActionLabel}`
-                    : `Simpan ${nextActionLabel} Offline (Pending)`}
+                    : `Simpan ${nextActionLabel} Offline`}
               </button>
             )}
 
@@ -847,10 +975,6 @@ export function AttendanceSection({
             <span>Check-In dan Check-Out untuk hari kerja ini sudah lengkap tercatat di server.</span>
           </div>
         )}
-
-        <p className="attendance__hint">
-          Verifikasi Wajah Biometrik: <strong>{biometricSlot.enrollmentState === 'not_implemented' ? 'Belum diaktifkan' : biometricSlot.enrollmentState}</strong> (slot siap diperluas pada fase berikutnya).
-        </p>
       </section>
 
       <section className="card" aria-labelledby="attendance-history-heading">
@@ -861,7 +985,14 @@ export function AttendanceSection({
               Riwayat Absensi
             </h2>
           </div>
-          <StatusBadge label={`${historyRows.length} hari`} tone="info" />
+          <button
+            type="button"
+            className="btn btn--secondary"
+            disabled={loading}
+            onClick={() => void refreshAttendances()}
+          >
+            {loading ? 'Memuat…' : 'Muat Ulang'}
+          </button>
         </div>
 
         {loading && historyRows.length === 0 ? (
@@ -872,7 +1003,7 @@ export function AttendanceSection({
           <div className="empty-state" role="status">
             <p className="empty-state__title">Belum Ada Riwayat Absensi</p>
             <p className="empty-state__desc">
-              Catatan Check-In dan Check-Out Anda pada proyek aktif akan tampil di sini setelah dikonfirmasi server.
+              Catatan Check-In dan Check-Out Anda pada proyek aktif akan tampil di sini.
             </p>
           </div>
         ) : (

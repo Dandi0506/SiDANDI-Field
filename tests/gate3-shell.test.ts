@@ -126,6 +126,7 @@ describe('Phase 3 Gate 3 — Native History API Router', () => {
     assert.equal(resolveFieldRoute('/field/login').id, 'login');
     assert.equal(resolveFieldRoute('/field/login').isProtected, false);
     assert.equal(resolveFieldRoute('/field/').id, 'home');
+    assert.equal(resolveFieldRoute('/field/check-in').id, 'check-in');
     assert.equal(resolveFieldRoute('/field/projects').id, 'projects');
     assert.equal(resolveFieldRoute('/field/profile').id, 'profile');
 
@@ -325,11 +326,12 @@ describe('Phase 3 Gate 3 — Login, 2FA, Device ID Error & Logout Shell Flows', 
     assert.equal(tokenStore.getSnapshot().status, 'authenticated');
   });
 
-  it('verifies shell nav items (Home, Projects, Profile) and logout cleanup on success & network error', async () => {
+  it('verifies shell nav items (Home, Absen, Projects, Profile) and logout cleanup on success & network error', async () => {
     assert.deepEqual(
       FIELD_NAV_ITEMS.map((n) => ({ id: n.id, href: n.href })),
       [
         { id: 'home', href: '/field/' },
+        { id: 'check-in', href: '/field/check-in' },
         { id: 'projects', href: '/field/projects' },
         { id: 'profile', href: '/field/profile' },
       ],

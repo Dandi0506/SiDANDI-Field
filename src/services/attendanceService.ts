@@ -275,6 +275,10 @@ export async function submitAttendance(
   if (input.photoBypassReason && input.photoBypassReason.trim()) {
     body['photoBypassReason'] = input.photoBypassReason.trim();
   }
+  if (input.faceDescriptor && input.faceDescriptor.length === 128) {
+    body['faceDescriptor'] = Array.from(input.faceDescriptor);
+    body['livenessPassed'] = input.livenessPassed === true;
+  }
 
   const raw = await apiRequest<unknown>(FIELD_ATTENDANCES_PATH, {
     method: 'POST',

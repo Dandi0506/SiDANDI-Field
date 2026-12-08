@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
@@ -25,6 +34,69 @@ function collectFiles(rootDir: string, currentDir = rootDir): string[] {
   return files;
 }
 
+const FACE_API_MODEL_FILES = [
+  'tiny_face_detector_model-weights_manifest.json',
+  'tiny_face_detector_model.bin',
+  'face_landmark_68_tiny_model-weights_manifest.json',
+  'face_landmark_68_tiny_model.bin',
+  'face_recognition_model-weights_manifest.json',
+  'face_recognition_model.bin',
+] as const;
+
+const FACE_API_MODEL_SET = new Set<string>(FACE_API_MODEL_FILES);
+
+/**
+ * Serves & bundles local TensorFlow/face-api model weights under /field/models/
+ * so browser biometric verification satisfies Strict CSP (zero CDN) & offline cache.
+ */
+function faceApiModelsPlugin(basePath: string): Plugin {
+  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
+  const modelsPrefix = `${normalizedBase}models/`;
+  const sourceDir = path.resolve(__dirname, 'node_modules/@vladmandic/face-api/model');
+
+  return {
+    name: 'sidandi-field-face-models',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = (req.url || '').split('?')[0] ?? '';
+        if (!rawUrl.startsWith(modelsPrefix)) {
+          next();
+          return;
+        }
+        const fileName = rawUrl.slice(modelsPrefix.length);
+        if (!FACE_API_MODEL_SET.has(fileName)) {
+          res.statusCode = 404;
+          res.end('Model not found');
+          return;
+        }
+        const filePath = path.join(sourceDir, fileName);
+        if (!existsSync(filePath)) {
+          res.statusCode = 404;
+          res.end('Model file missing');
+          return;
+        }
+        res.setHeader(
+          'Content-Type',
+          fileName.endsWith('.json') ? 'application/json; charset=utf-8' : 'application/octet-stream',
+        );
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        createReadStream(filePath).pipe(res);
+      });
+    },
+    closeBundle() {
+      const targetDir = path.resolve(__dirname, 'dist/models');
+      mkdirSync(targetDir, { recursive: true });
+      for (const fileName of FACE_API_MODEL_FILES) {
+        const src = path.join(sourceDir, fileName);
+        if (!existsSync(src)) {
+          throw new Error(`Missing @vladmandic/face-api model file: ${src}`);
+        }
+        copyFileSync(src, path.join(targetDir, fileName));
+      }
+    },
+  };
+}
+
 /**
  * Injects deterministic precache asset list and cache version into dist/sw.js
  * during production build so hashed Vite bundles are precached under /field/.
@@ -40,7 +112,7 @@ function pwaPrecachePlugin(basePath: string): Plugin {
       const allFiles = collectFiles(distDir);
 
       const precacheRelPaths = allFiles
-        .filter((rel) => rel !== 'sw.js' && !rel.endsWith('.map'))
+        .filter((rel) => rel !== 'sw.js' && !rel.endsWith('.map') && !rel.startsWith('models/'))
         .sort();
 
       const precacheUrls = [
@@ -70,7 +142,7 @@ function pwaPrecachePlugin(basePath: string): Plugin {
 
 export default defineConfig({
   base: BASE_PATH,
-  plugins: [react(), pwaPrecachePlugin(BASE_PATH)],
+  plugins: [react(), faceApiModelsPlugin(BASE_PATH), pwaPrecachePlugin(BASE_PATH)],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

@@ -34,10 +34,20 @@ export type SyncBatchResultStatus = 'applied' | 'duplicate' | 'conflict' | 'reje
  * Not implemented in Real Attendance MVP v1; kept decoupled so UI does not require rewrite.
  */
 export interface BiometricExtensionSlot {
-  readonly enabled: false;
+  readonly enabled: boolean;
   readonly biometricVerificationId: string | null;
   readonly enrollmentState: 'not_implemented' | 'none' | 'pending_approval' | 'active' | 'revoked';
   readonly livenessState: 'not_implemented' | 'idle' | 'passed' | 'failed';
+}
+
+export interface BiometricStatusSnapshot {
+  readonly ok: boolean;
+  readonly employeeId: number;
+  readonly enrolled: boolean;
+  readonly modelVersion: string;
+  readonly enrolledBy: string | null;
+  readonly enrolledAt: string | null;
+  readonly threshold: number;
 }
 
 export interface AttendanceRecord {
@@ -101,6 +111,8 @@ export interface SubmitAttendanceInput {
   readonly gpsStatus: GpsStatus;
   readonly mediaId?: string | null;
   readonly photoBypassReason?: string;
+  readonly faceDescriptor?: ReadonlyArray<number> | null;
+  readonly livenessPassed?: boolean;
 }
 
 export interface SubmitAttendanceResult {

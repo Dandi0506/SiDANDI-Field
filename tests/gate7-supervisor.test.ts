@@ -301,25 +301,25 @@ describe('FE-3 — Supervisor Review Queue & Authority Correction', () => {
     );
   });
 
-  it('enforces OOD-FE-3 Opsi A conditional Review Tim tab for Supervisors only (3 / 4 / 5 tabs)', () => {
+  it('enforces OOD-FE-3 Opsi A conditional Review Tim tab for Supervisors only (4 / 5 / 6 tabs)', () => {
     const empNav = resolveFieldNavItems(
       makeSupervisorIdentity({ isSupervisor: false, isFieldOperator: false, isOfficeAdmin: false }),
     );
-    assert.equal(empNav.length, 3);
+    assert.equal(empNav.length, 4);
 
     const opNav = resolveFieldNavItems(
       makeSupervisorIdentity({ isSupervisor: false, isFieldOperator: true }),
     );
-    assert.equal(opNav.length, 4);
+    assert.equal(opNav.length, 5);
     assert.equal(opNav.some((i) => i.href === FIELD_ROUTES.review), false);
 
     const supIdentity = makeSupervisorIdentity({ isSupervisor: true });
     assert.equal(canAccessSupervisorReview(supIdentity), true);
     const supNav = resolveFieldNavItems(supIdentity);
-    assert.equal(supNav.length, 5);
+    assert.equal(supNav.length, 6);
     assert.deepEqual(
       supNav.map((i) => i.label),
-      ['Beranda', 'Proyek', 'Catat Tim', 'Review Tim', 'Profil'],
+      ['Beranda', 'Absen', 'Proyek', 'Catat Tim', 'Review Tim', 'Profil'],
     );
     assert.equal(resolveFieldRoute('/field/review').id, 'review');
   });
