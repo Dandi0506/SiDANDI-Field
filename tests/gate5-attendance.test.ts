@@ -18,6 +18,10 @@ import {
   groupAttendanceHistoryByDate,
 } from '../src/domain/attendanceState.ts';
 import {
+  formatOfflineQueueErrorGuidance,
+  mapFieldErrorToUx,
+} from '../src/domain/fieldErrors.ts';
+import {
   FIELD_ATTENDANCES_PATH,
   FIELD_MEDIA_PATH,
   FIELD_SYNC_BATCH_PATH,
@@ -488,5 +492,98 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
     assert.equal(grouped[0]?.reviewReason, 'Foto selfie tidak sesuai lokasi proyek');
     assert.equal(grouped[0]?.reviewedBy, 'sup_nkp');
     assert.equal(grouped[0]?.pairedCheckInRejected, true);
+  });
+
+  it('FE-1: uploadAttendancePhoto refreshes expired access token before POST /media and maps Gate 3.2/4.1 errors 1-to-1', async () => {
+    const calls: string[] = [];
+    tokenStore.setSession({
+      accessToken: 'tok_expired_for_media',
+      accessExpiresAt: new Date(Date.now() - 5_000).toISOString(),
+      user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+    });
+
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push(url);
+      if (url === '/api/v1/field/auth/refresh') {
+        return jsonResponse({
+          ok: true,
+          token: 'tok_fresh_media',
+          accessExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+          clientType: 'field',
+          username: 'ta1',
+          role: 'user',
+          namaLengkap: 'TA 1',
+        });
+      }
+      if (url === FIELD_MEDIA_PATH) {
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get('Authorization'), 'Bearer tok_fresh_media');
+        return jsonResponse({
+          ok: true,
+          media: {
+            id: '44444444-4444-4444-8444-444444444444',
+            company_id: 'nkp',
+            employee_id: 10,
+            r2_key: 'Field/nkp/10/test.jpg',
+            mime_type: 'image/jpeg',
+            size_bytes: 12,
+            sha256: 'abc',
+            status: 'staged',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const uploaded = await uploadAttendancePhoto({
+      companyId: 'nkp',
+      dataBase64: 'data:image/jpeg;base64,aGVsbG8=',
+    });
+    assert.equal(uploaded.id, '44444444-4444-4444-8444-444444444444');
+    assert.deepEqual(calls, ['/api/v1/field/auth/refresh', FIELD_MEDIA_PATH]);
+
+    // 409 DUPLICATE_ATTENDANCE with status='rejected' classifies as sync_rejected,
+    // while 409 status='conflict' classifies as sync_conflict.
+    assert.equal(
+      classifyOfflineSyncOutcome({
+        ok: false,
+        status: 'rejected',
+        httpStatus: 409,
+        code: 'DUPLICATE_ATTENDANCE',
+        retryable: false,
+      }),
+      'sync_rejected',
+    );
+    assert.equal(
+      classifyOfflineSyncOutcome({
+        ok: false,
+        status: 'conflict',
+        httpStatus: 409,
+        code: 'IDEMPOTENCY_CONFLICT',
+        retryable: false,
+      }),
+      'sync_conflict',
+    );
+
+    const unsafeUx = mapFieldErrorToUx({
+      status: 401,
+      code: 'UNSAFE_RETRY_SKIPPED',
+    });
+    assert.equal(unsafeUx.code, 'UNSAFE_RETRY_SKIPPED');
+    assert.equal(unsafeUx.retryable, true);
+
+    const reopenUx = mapFieldErrorToUx({
+      status: 403,
+      code: 'ADMIN_CORRECTION_REQUIRES_REOPEN',
+    });
+    assert.match(reopenUx.message, /review_reopen/);
+    assert.match(reopenUx.guidance, /Reopen/i);
+
+    const queueGuidance = formatOfflineQueueErrorGuidance(
+      'ASSIGNMENT_DATE_OUT_OF_RANGE: Di luar rentang tanggal penugasan.',
+    );
+    assert.ok(queueGuidance);
+    assert.match(queueGuidance, /Operator\/Supervisor/i);
   });
 });

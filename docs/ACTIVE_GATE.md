@@ -7,7 +7,7 @@
 active_phase: "Phase 4 / Gate FE"
 active_blueprint: "docs/FE_ATTENDANCE_BLUEPRINT.md"
 blueprint_status: "APPROVED BY OWNER (OOD-FE-1..3 LOCKED)"
-implementation_authorization: "DIOTORISASI untuk FE-1 (FE-2..FE-5 menunggu otorisasi bertahap)"
+implementation_authorization: "BELUM DIOTORISASI untuk FE-2..FE-5 (FE-1 PASS & QA-verified)"
 upstream_backend_repo: "D:/DANDI2/SiDANDI"
 upstream_backend_gate_ref: "../SiDANDI/docs/ACTIVE_GATE.md"
 
@@ -18,15 +18,15 @@ completed_baseline_gates:
   - "Phase 3 Gate 4 — Identity (/me), Multi-Tenant NKP/PHL Assignments, InMemoryFieldContextStore (VERIFIED)"
   - "Attendance MVP v1 — Online/Offline Check-In/Out, IndexedDB Queue, Batch Sync, History Grouping (VERIFIED)"
   - "P0 + P1 + P2 Field Hardening — Offline pending_sync filter & 503 fallback, Cross-Tab navigator.locks + deviceToken + requires2faSetup notice, Review metadata & rejection reason UI (VERIFIED @ commit 182c3de, 43/43 tests + typecheck + lint + build PASS)"
+  - "FE-1 (PASS — ensureFreshAccessToken pre-flight for POST /media, src/domain/fieldErrors.ts 1-to-1 error mapper, 409 DUPLICATE_ATTENDANCE -> sync_rejected, FallbackPanel assignment metadata; 45/45 tests + typecheck + lint + build + QA PASS)"
 
 planned_subgates:
-  - "FE-1: Media Upload Pre-Flight Token Freshness (ensureFreshAccessToken) & 1-to-1 Error UX Mapper (OPEN)"
   - "FE-2: Operator Komputer Traditional Proposal & Resubmit UI/Service (OPEN)"
   - "FE-3: Supervisor Single-Item Review Queue & Authority Entry/Correction UI/Service (OPEN)"
   - "FE-4: Admin/HR Reopen, Reopen-Cycle Correction, & /summary attendanceBreakdown UI (OPEN — OOD-FE-2 = Opsi A LOCKED)"
   - "FE-5: Final Integration Verification, Strict CSP Guard, typecheck/lint/build & QA Gate (OPEN)"
 
-next_subgate: "FE-1 (DIOTORISASI oleh Owner)"
+next_subgate: "FE-2 (menunggu /uiux-cycle + otorisasi Owner)"
 
 open_owner_decisions:
   - id: "OOD-FE-1"

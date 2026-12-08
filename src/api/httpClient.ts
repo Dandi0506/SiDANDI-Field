@@ -479,6 +479,21 @@ export function resetRefreshCoordinatorForTests(): void {
   }
 }
 
+/**
+ * Ensures the in-memory access token has at least `leewayMs` before expiry,
+ * running the coordinated single-flight + cross-tab refresh flow if needed.
+ * Primarily used prior to non-idempotent uploads such as `POST /api/v1/field/media`.
+ */
+export async function ensureFreshAccessToken(leewayMs = 60_000): Promise<void> {
+  const existing = tokenStore.getAccessToken({ leewayMs });
+  if (existing) return;
+
+  const refreshed = await refreshAccessToken();
+  if (refreshed.ok) return;
+
+  throw refreshed.error;
+}
+
 async function performRawFetch(
   path: string,
   method: string,

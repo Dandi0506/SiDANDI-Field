@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest } from '../api/httpClient.ts';
+import { ApiClientError, apiRequest, ensureFreshAccessToken } from '../api/httpClient.ts';
 import type {
   AttendanceRecord,
   AttendanceType,
@@ -191,6 +191,10 @@ export async function uploadAttendancePhoto(input: {
       'PAYLOAD_TOO_LARGE',
     );
   }
+
+  // Ensure access token is fresh before non-idempotent media upload so expired tokens
+  // refresh cleanly via cross-tab lock without risking duplicate R2 objects.
+  await ensureFreshAccessToken();
 
   const raw = await apiRequest<unknown>(FIELD_MEDIA_PATH, {
     method: 'POST',

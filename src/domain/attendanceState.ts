@@ -267,6 +267,9 @@ export function classifyOfflineSyncOutcome(
   if (result.retryable) {
     return 'pending_sync';
   }
+  if (result.status === 'rejected') {
+    return 'sync_rejected';
+  }
   if (result.httpStatus === 409 || result.status === 'conflict') {
     return 'sync_conflict';
   }

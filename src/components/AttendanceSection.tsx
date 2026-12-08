@@ -14,6 +14,10 @@ import {
   groupAttendanceHistoryByDate,
 } from '../domain/attendanceState.ts';
 import {
+  formatOfflineQueueErrorGuidance,
+  mapFieldErrorToUx,
+} from '../domain/fieldErrors.ts';
+import {
   fetchAttendances,
   submitAttendance,
   syncAttendanceBatch,
@@ -435,7 +439,12 @@ export function AttendanceSection({
           'Koneksi terputus saat mengirim absensi. Hasil di server belum diketahui — periksa status absensi terlebih dahulu sebelum mengirim ulang dengan ID yang sama.',
         );
       } else if (err instanceof ApiClientError) {
-        setSubmitError(`${err.message} (${err.code})`);
+        const ux = mapFieldErrorToUx({
+          status: err.status,
+          code: err.code,
+          fallbackMessage: err.message,
+        });
+        setSubmitError(`${ux.title}: ${ux.message} ${ux.guidance}`);
       } else {
         setSubmitError('Terjadi kesalahan saat mencatat absensi.');
       }
@@ -457,6 +466,11 @@ export function AttendanceSection({
 
       for (const r of results) {
         const disposition = classifyOfflineSyncOutcome(r);
+        const formattedError = r.error
+          ? r.code && r.code !== 'UNKNOWN'
+            ? `${r.code}: ${r.error}`
+            : r.error
+          : r.code;
         if (disposition === 'remove') {
           await removeOfflineAttendance(r.clientEventId);
           appliedCount += 1;
@@ -465,14 +479,14 @@ export function AttendanceSection({
           await updateOfflineAttendanceStatus(
             r.clientEventId,
             'pending_sync',
-            r.error ?? r.code,
+            formattedError,
           );
         } else {
           failedCount += 1;
           await updateOfflineAttendanceStatus(
             r.clientEventId,
             disposition,
-            r.error ?? r.code,
+            formattedError,
           );
         }
       }
@@ -488,11 +502,16 @@ export function AttendanceSection({
         setSyncMessage(`Sinkronisasi parsial: ${notes.join(', ')}.`);
       }
     } catch (err) {
-      setSyncMessage(
-        err instanceof ApiClientError
-          ? `Sinkronisasi gagal: ${err.message}`
-          : 'Sinkronisasi antrean offline gagal.',
-      );
+      if (err instanceof ApiClientError) {
+        const ux = mapFieldErrorToUx({
+          status: err.status,
+          code: err.code,
+          fallbackMessage: err.message,
+        });
+        setSyncMessage(`Sinkronisasi gagal (${ux.title}): ${ux.message} ${ux.guidance}`);
+      } else {
+        setSyncMessage('Sinkronisasi antrean offline gagal.');
+      }
     } finally {
       setSyncing(false);
     }
@@ -604,35 +623,41 @@ export function AttendanceSection({
             </p>
             {attentionQueue.length > 0 ? (
               <ul className="assignment-list attendance__spacer">
-                {attentionQueue.map((item) => (
-                  <li key={item.clientEventId} className="assignment-item">
-                    <div className="assignment-item__head">
-                      <div>
-                        <span className="assignment-item__code mono">
-                          {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
-                          {formatTimeInProjectTz(item.clientTimestamp, tz)}
-                        </span>
+                {attentionQueue.map((item) => {
+                  const guidance = formatOfflineQueueErrorGuidance(item.lastError);
+                  return (
+                    <li key={item.clientEventId} className="assignment-item">
+                      <div className="assignment-item__head">
+                        <div>
+                          <span className="assignment-item__code mono">
+                            {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
+                            {formatTimeInProjectTz(item.clientTimestamp, tz)}
+                          </span>
+                        </div>
+                        <StatusBadge
+                          label={item.localStatus === 'sync_conflict' ? 'Konflik' : 'Ditolak'}
+                          tone="err"
+                        />
                       </div>
-                      <StatusBadge
-                        label={item.localStatus === 'sync_conflict' ? 'Konflik' : 'Ditolak'}
-                        tone="err"
-                      />
-                    </div>
-                    <p className="attendance__hint" role="alert">
-                      {item.lastError || 'Gagal disinkronkan oleh server.'}
-                    </p>
-                    <div className="card__footer">
-                      <button
-                        type="button"
-                        className="btn btn--secondary"
-                        disabled={syncing}
-                        onClick={() => void handleRemoveOfflineItem(item.clientEventId)}
-                      >
-                        Hapus dari Antrean
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <p className="attendance__hint" role="alert">
+                        {item.lastError || 'Gagal disinkronkan oleh server.'}
+                      </p>
+                      {guidance ? (
+                        <p className="attendance__hint">{guidance}</p>
+                      ) : null}
+                      <div className="card__footer">
+                        <button
+                          type="button"
+                          className="btn btn--secondary"
+                          disabled={syncing}
+                          onClick={() => void handleRemoveOfflineItem(item.clientEventId)}
+                        >
+                          Hapus dari Antrean
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
             <div className="card__footer">

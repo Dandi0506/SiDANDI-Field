@@ -6,6 +6,7 @@ import {
   FIELD_AUTH_LOGOUT_PATH,
   FIELD_AUTH_REFRESH_PATH,
   apiRequest,
+  ensureFreshAccessToken,
   refreshAccessToken,
   resetRefreshCoordinatorForTests,
 } from '../src/api/httpClient.ts';
@@ -712,5 +713,54 @@ describe('Phase 3 Gate 2 — AuthService (Login, 2FA, Bootstrap, Logout)', () =>
       }
       resetRefreshCoordinatorForTests();
     }
+  });
+
+  it('FE-1: ensureFreshAccessToken skips refresh when token is fresh and refreshes expired token once', async () => {
+    let refreshCalls = 0;
+    globalThis.fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === FIELD_AUTH_REFRESH_PATH) {
+        refreshCalls += 1;
+        return jsonResponse({
+          ok: true,
+          token: 'tok_refreshed_preflight',
+          accessExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+          clientType: 'field',
+          username: 'ta1',
+          role: 'user',
+          namaLengkap: 'TA 1',
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    tokenStore.setSession({
+      accessToken: 'tok_still_fresh',
+      accessExpiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+    });
+    await ensureFreshAccessToken(60_000);
+    assert.equal(refreshCalls, 0);
+
+    // Near-expiry (< 60s leeway) triggers coordinated refresh
+    tokenStore.setSession({
+      accessToken: 'tok_expiring_soon',
+      accessExpiresAt: new Date(Date.now() + 10_000).toISOString(),
+      user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+    });
+    await ensureFreshAccessToken(60_000);
+    assert.equal(refreshCalls, 1);
+    assert.equal(tokenStore.getAccessToken(), 'tok_refreshed_preflight');
+
+    // Unauthorized refresh throws ApiClientError 401 UNAUTHORIZED
+    tokenStore.clear('expired');
+    globalThis.fetch = async () => jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Expired' }, 401);
+    await assert.rejects(
+      () => ensureFreshAccessToken(60_000),
+      (err: unknown) =>
+        err instanceof ApiClientError &&
+        err.status === 401 &&
+        err.code === 'UNAUTHORIZED',
+    );
   });
 });

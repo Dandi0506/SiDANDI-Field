@@ -6,6 +6,7 @@ import {
   filterPendingOfflineQueue,
   formatTimeInProjectTz,
 } from '../domain/attendanceState.ts';
+import { formatOfflineQueueErrorGuidance } from '../domain/fieldErrors.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 import {
   isIndexedDbSupported,
@@ -91,42 +92,54 @@ function OfflineQueueFallbackPanel() {
       </p>
       {items.length > 0 ? (
         <ul className="assignment-list attendance__spacer">
-          {items.map((item) => (
-            <li key={item.clientEventId} className="assignment-item">
-              <div className="assignment-item__head">
-                <span className="assignment-item__code mono">
-                  {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
-                  {formatTimeInProjectTz(item.clientTimestamp, 'Asia/Jakarta')}
-                </span>
-                <StatusBadge
-                  label={
-                    item.localStatus === 'pending_sync'
-                      ? 'Pending Sync'
-                      : item.localStatus === 'sync_conflict'
-                        ? 'Konflik'
-                        : 'Ditolak'
-                  }
-                  tone={item.localStatus === 'pending_sync' ? 'warn' : 'err'}
-                />
-              </div>
-              {item.lastError ? (
-                <p className="attendance__hint" role="alert">
-                  {item.lastError}
-                </p>
-              ) : null}
-              {item.localStatus !== 'pending_sync' ? (
-                <div className="card__footer">
-                  <button
-                    type="button"
-                    className="btn btn--secondary"
-                    onClick={() => void handleRemove(item.clientEventId)}
-                  >
-                    Hapus dari Antrean
-                  </button>
+          {items.map((item) => {
+            const guidance =
+              item.localStatus !== 'pending_sync'
+                ? formatOfflineQueueErrorGuidance(item.lastError)
+                : null;
+            return (
+              <li key={item.clientEventId} className="assignment-item">
+                <div className="assignment-item__head">
+                  <div>
+                    <span className="assignment-item__code mono">
+                      {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
+                      {formatTimeInProjectTz(item.clientTimestamp, 'Asia/Jakarta')}
+                    </span>
+                    <div className="assignment-item__meta mono">
+                      {item.companyId.toUpperCase()} • Penugasan #{item.assignmentId.slice(0, 8)}
+                    </div>
+                  </div>
+                  <StatusBadge
+                    label={
+                      item.localStatus === 'pending_sync'
+                        ? 'Pending Sync'
+                        : item.localStatus === 'sync_conflict'
+                          ? 'Konflik'
+                          : 'Ditolak'
+                    }
+                    tone={item.localStatus === 'pending_sync' ? 'warn' : 'err'}
+                  />
                 </div>
-              ) : null}
-            </li>
-          ))}
+                {item.lastError ? (
+                  <p className="attendance__hint" role="alert">
+                    {item.lastError}
+                  </p>
+                ) : null}
+                {guidance ? <p className="attendance__hint">{guidance}</p> : null}
+                {item.localStatus !== 'pending_sync' ? (
+                  <div className="card__footer">
+                    <button
+                      type="button"
+                      className="btn btn--secondary"
+                      onClick={() => void handleRemove(item.clientEventId)}
+                    >
+                      Hapus dari Antrean
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>
