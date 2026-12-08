@@ -3,12 +3,31 @@ export type AttendanceType = 'check_in' | 'check_out';
 export type GpsStatus = 'ok' | 'denied' | 'unavailable' | 'low_accuracy';
 
 export type AttendanceMethodKind =
-  | 'photo_selfie'
-  | 'photo_bypass'
-  | 'offline_fallback'
+  | 'legacy_unknown'
   | 'biometric'
   | 'digital_non_biometric'
+  | 'offline_fallback'
   | 'traditional';
+
+export type AttendanceSourceKind =
+  | 'legacy_unknown'
+  | 'field_pwa_online'
+  | 'field_pwa_offline_sync'
+  | 'supervisor_entry'
+  | 'admin_reconciliation'
+  | 'operator_proposal'
+  | 'paper_sheet_import';
+
+export type AttendanceReviewStatus =
+  | 'legacy_recorded'
+  | 'recorded_direct'
+  | 'auto_verified'
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'recorded_by_authority';
+
+export type SyncBatchResultStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 
 /**
  * Conceptual extension point for future Face Recognition Biometric integration (Gates 1-5).
@@ -42,6 +61,11 @@ export interface AttendanceRecord {
   readonly photo_r2_key: string | null;
   readonly photo_bypass_reason: string;
   readonly verification_flags: ReadonlyArray<string>;
+  readonly attendance_source?: AttendanceSourceKind | (string & {}) | null;
+  readonly review_status?: AttendanceReviewStatus | (string & {}) | null;
+  readonly revision_no?: number | null;
+  readonly paired_check_in_rejected?: boolean;
+  readonly derived_warnings?: ReadonlyArray<string>;
   readonly project_code?: string | null;
   readonly project_name?: string | null;
 }
@@ -104,7 +128,9 @@ export interface SyncBatchEventResult {
   readonly clientEventId: string;
   readonly kind: string;
   readonly ok: boolean;
-  readonly status: number;
+  readonly status: SyncBatchResultStatus;
+  readonly httpStatus: number;
+  readonly retryable: boolean;
   readonly code: string;
   readonly targetEntityId: string | null;
   readonly error?: string;

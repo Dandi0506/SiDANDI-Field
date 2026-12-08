@@ -8,8 +8,11 @@ import { resetCachedDeviceIdForTests } from '../src/auth/deviceId.ts';
 import { tokenStore } from '../src/auth/tokenStore.ts';
 import {
   INITIAL_BIOMETRIC_EXTENSION_SLOT,
+  classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
+  formatDerivedWarningLabel,
   formatGpsStatusLabel,
+  formatReviewStatusLabel,
   formatVerificationFlagLabel,
   groupAttendanceHistoryByDate,
 } from '../src/domain/attendanceState.ts';
@@ -112,21 +115,32 @@ describe('Real Attendance MVP v1 — Domain State Derivation', () => {
     assert.equal(afterOut.todayCheckOut?.id, checkOut.id);
   });
 
-  it('groups daily history rows and exposes advisory labels & disabled biometric extension slot', () => {
+  it('groups daily history rows and exposes advisory labels, review status, derived warnings & biometric slot', () => {
     const rows = groupAttendanceHistoryByDate([
-      makeRecord(),
+      makeRecord({
+        review_status: 'rejected',
+      }),
       makeRecord({
         id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
         attendance_type: 'check_out',
         paired_check_in_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         client_timestamp: '2026-12-08T09:00:00.000Z',
         verification_flags: ['PHOTO_BYPASSED'],
+        review_status: 'pending',
+        paired_check_in_rejected: true,
+        derived_warnings: ['PAIRED_CHECK_IN_REJECTED'],
       }),
     ]);
 
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.workDate, '2026-12-08');
     assert.deepEqual(rows[0]?.flags, ['OUT_OF_GEOFENCE', 'PHOTO_BYPASSED']);
+    assert.equal(rows[0]?.reviewStatus, 'rejected');
+    assert.equal(rows[0]?.pairedCheckInRejected, true);
+    assert.deepEqual(rows[0]?.derivedWarnings, ['PAIRED_CHECK_IN_REJECTED']);
+    assert.equal(formatReviewStatusLabel('rejected'), 'Ditolak');
+    assert.equal(formatReviewStatusLabel('pending'), 'Menunggu Review');
+    assert.equal(formatDerivedWarningLabel('PAIRED_CHECK_IN_REJECTED'), 'Check-In pasangan ditolak');
     assert.equal(formatVerificationFlagLabel('OUT_OF_GEOFENCE'), 'Di Luar Geofence (Advisory)');
     assert.equal(formatGpsStatusLabel('unavailable'), 'Lokasi Tidak Tersedia (Advisory)');
     assert.equal(INITIAL_BIOMETRIC_EXTENSION_SLOT.enabled, false);
@@ -135,13 +149,20 @@ describe('Real Attendance MVP v1 — Domain State Derivation', () => {
 });
 
 describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
-  it('fetches attendances and enforces employeeId + assignmentId isolation', async () => {
+  it('fetches attendances, maps Gate 3.2 v2 fields/derived_warnings, and enforces employeeId + assignmentId isolation', async () => {
     globalThis.fetch = async (input) => {
       assert.ok(String(input).startsWith(`${FIELD_ATTENDANCES_PATH}?assignmentId=`));
       return jsonResponse({
         ok: true,
         items: [
-          makeRecord({ employee_id: 42 }),
+          makeRecord({
+            employee_id: 42,
+            attendance_source: 'field_pwa_offline_sync',
+            review_status: 'pending',
+            revision_no: 2,
+            paired_check_in_rejected: true,
+            derived_warnings: ['PAIRED_CHECK_IN_REJECTED'],
+          }),
           makeRecord({ id: 'other-emp', employee_id: 99 }),
           makeRecord({ id: 'other-asn', assignment_id: '22222222-2222-4222-8222-222222222222' }),
         ],
@@ -154,6 +175,11 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
     });
     assert.equal(items.length, 1);
     assert.equal(items[0]?.employee_id, 42);
+    assert.equal(items[0]?.attendance_source, 'field_pwa_offline_sync');
+    assert.equal(items[0]?.review_status, 'pending');
+    assert.equal(items[0]?.revision_no, 2);
+    assert.equal(items[0]?.paired_check_in_rejected, true);
+    assert.deepEqual(items[0]?.derived_warnings, ['PAIRED_CHECK_IN_REJECTED']);
   });
 
   it('submits check-in with UUID Idempotency-Key and handles duplicate & GPS unavailable safely', async () => {
@@ -232,8 +258,8 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
     assert.equal(media.status, 'staged');
   });
 
-  it('syncs offline queue via POST /api/v1/field/sync/batch and preserves server result codes', async () => {
-    const queueItem: OfflineAttendanceQueueItem = {
+  it('syncs offline queue via POST /api/v1/field/sync/batch and classifies conflict, retryable, & applied accurately', async () => {
+    const baseItem: OfflineAttendanceQueueItem = {
       clientEventId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
       assignmentId: '11111111-1111-4111-8111-111111111111',
       companyId: 'nkp',
@@ -249,6 +275,9 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
       lastError: null,
       createdAt: '2026-12-08T01:00:00.000Z',
     };
+    const conflictId = 'ffffffff-1111-4fff-8fff-ffffffffffff';
+    const retryableId = 'ffffffff-2222-4fff-8fff-ffffffffffff';
+    const rejectedId = 'ffffffff-3333-4fff-8fff-ffffffffffff';
 
     globalThis.fetch = async (input) => {
       assert.equal(String(input), FIELD_SYNC_BATCH_PATH);
@@ -256,21 +285,83 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
         ok: true,
         results: [
           {
-            clientEventId: queueItem.clientEventId,
+            clientEventId: baseItem.clientEventId,
             kind: 'attendance',
             ok: true,
-            status: 201,
+            status: 'applied',
+            httpStatus: 201,
+            retryable: false,
             code: 'applied',
+            entityId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
             targetEntityId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+          },
+          {
+            clientEventId: conflictId,
+            kind: 'attendance',
+            ok: false,
+            status: 'conflict',
+            httpStatus: 409,
+            retryable: false,
+            code: 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH',
+            targetEntityId: null,
+            error: 'Payload bentrok.',
+          },
+          {
+            clientEventId: retryableId,
+            kind: 'attendance',
+            ok: false,
+            status: 'rejected',
+            httpStatus: 503,
+            retryable: true,
+            code: 'TRANSIENT_DB_ERROR',
+            targetEntityId: null,
+            error: 'Server sibuk sementara.',
+          },
+          {
+            clientEventId: rejectedId,
+            kind: 'attendance',
+            ok: false,
+            status: 'rejected',
+            httpStatus: 422,
+            retryable: false,
+            code: 'FUTURE_TIMESTAMP_NOT_ALLOWED',
+            targetEntityId: null,
+            error: 'Jam perangkat terlalu maju.',
           },
         ],
       });
     };
 
-    const results = await syncAttendanceBatch([queueItem]);
-    assert.equal(results.length, 1);
+    const results = await syncAttendanceBatch([
+      baseItem,
+      { ...baseItem, clientEventId: conflictId },
+      { ...baseItem, clientEventId: retryableId },
+      { ...baseItem, clientEventId: rejectedId },
+    ]);
+    assert.equal(results.length, 4);
+
     assert.equal(results[0]?.ok, true);
-    assert.equal(results[0]?.code, 'applied');
+    assert.equal(results[0]?.status, 'applied');
+    assert.equal(results[0]?.httpStatus, 201);
+    assert.equal(results[0]?.retryable, false);
+    assert.equal(classifyOfflineSyncOutcome(results[0]!), 'remove');
+
+    assert.equal(results[1]?.ok, false);
+    assert.equal(results[1]?.status, 'conflict');
+    assert.equal(results[1]?.httpStatus, 409);
+    assert.equal(results[1]?.retryable, false);
+    assert.equal(classifyOfflineSyncOutcome(results[1]!), 'sync_conflict');
+
+    assert.equal(results[2]?.ok, false);
+    assert.equal(results[2]?.status, 'rejected');
+    assert.equal(results[2]?.httpStatus, 503);
+    assert.equal(results[2]?.retryable, true);
+    assert.equal(classifyOfflineSyncOutcome(results[2]!), 'pending_sync');
+
+    assert.equal(results[3]?.ok, false);
+    assert.equal(results[3]?.httpStatus, 422);
+    assert.equal(results[3]?.retryable, false);
+    assert.equal(classifyOfflineSyncOutcome(results[3]!), 'sync_rejected');
   });
 
   it('surfaces network failure and 401 session expiry errors cleanly', async () => {

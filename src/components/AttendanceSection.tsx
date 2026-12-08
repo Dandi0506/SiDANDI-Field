@@ -3,8 +3,11 @@ import { ApiClientError } from '../api/httpClient.ts';
 import { generateSecureUuidV4 } from '../auth/deviceId.ts';
 import {
   INITIAL_BIOMETRIC_EXTENSION_SLOT,
+  classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
+  formatDerivedWarningLabel,
   formatGpsStatusLabel,
+  formatReviewStatusLabel,
   formatTimeInProjectTz,
   formatVerificationFlagLabel,
   groupAttendanceHistoryByDate,
@@ -447,17 +450,26 @@ export function AttendanceSection({
     try {
       const results = await syncAttendanceBatch(offlineQueue);
       let appliedCount = 0;
+      let retryableCount = 0;
       let failedCount = 0;
 
       for (const r of results) {
-        if (r.ok || r.code === 'duplicate') {
+        const disposition = classifyOfflineSyncOutcome(r);
+        if (disposition === 'remove') {
           await removeOfflineAttendance(r.clientEventId);
           appliedCount += 1;
+        } else if (disposition === 'pending_sync') {
+          retryableCount += 1;
+          await updateOfflineAttendanceStatus(
+            r.clientEventId,
+            'pending_sync',
+            r.error ?? r.code,
+          );
         } else {
           failedCount += 1;
           await updateOfflineAttendanceStatus(
             r.clientEventId,
-            r.status === 409 ? 'sync_conflict' : 'sync_rejected',
+            disposition,
             r.error ?? r.code,
           );
         }
@@ -465,11 +477,14 @@ export function AttendanceSection({
 
       await loadOfflineQueue();
       await refreshAttendances();
-      setSyncMessage(
-        failedCount === 0
-          ? `Sinkronisasi selesai: ${appliedCount} catatan diterima server.`
-          : `Sinkronisasi parsial: ${appliedCount} diterima, ${failedCount} perlu perhatian.`,
-      );
+      if (failedCount === 0 && retryableCount === 0) {
+        setSyncMessage(`Sinkronisasi selesai: ${appliedCount} catatan diterima server.`);
+      } else {
+        const notes: string[] = [`${appliedCount} diterima`];
+        if (retryableCount > 0) notes.push(`${retryableCount} menunggu coba ulang`);
+        if (failedCount > 0) notes.push(`${failedCount} perlu perhatian`);
+        setSyncMessage(`Sinkronisasi parsial: ${notes.join(', ')}.`);
+      }
     } catch (err) {
       setSyncMessage(
         err instanceof ApiClientError
@@ -801,6 +816,16 @@ export function AttendanceSection({
                     {row.distanceFromSiteM !== null ? `Jarak: ${row.distanceFromSiteM} m` : ''}
                     {row.distanceFromSiteM !== null && row.flags.length > 0 ? ' • ' : ''}
                     {row.flags.map(formatVerificationFlagLabel).join(', ')}
+                  </p>
+                ) : null}
+                {formatReviewStatusLabel(row.reviewStatus) ? (
+                  <p className="attendance__hint">
+                    Status Review: <strong>{formatReviewStatusLabel(row.reviewStatus)}</strong>
+                  </p>
+                ) : null}
+                {row.derivedWarnings.length > 0 ? (
+                  <p className="attendance__hint" role="alert">
+                    Peringatan: {row.derivedWarnings.map(formatDerivedWarningLabel).join(', ')}
                   </p>
                 ) : null}
               </li>

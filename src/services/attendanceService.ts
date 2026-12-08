@@ -89,6 +89,11 @@ export function parseAttendanceRecord(raw: unknown): AttendanceRecord | null {
   const verificationFlags = rawFlags.filter(
     (item): item is string => typeof item === 'string' && item.trim().length > 0,
   );
+  const rawWarnings = Array.isArray(raw['derived_warnings']) ? raw['derived_warnings'] : [];
+  const derivedWarnings = rawWarnings.filter(
+    (item): item is string => typeof item === 'string' && item.trim().length > 0,
+  );
+  const pairedCheckInRejected = raw['paired_check_in_rejected'] === true;
 
   return {
     id,
@@ -112,6 +117,11 @@ export function parseAttendanceRecord(raw: unknown): AttendanceRecord | null {
     photo_bypass_reason:
       typeof raw['photo_bypass_reason'] === 'string' ? raw['photo_bypass_reason'] : '',
     verification_flags: verificationFlags,
+    attendance_source: asOptionalString(raw['attendance_source']),
+    review_status: asOptionalString(raw['review_status']),
+    revision_no: asPositiveInt(raw['revision_no']),
+    paired_check_in_rejected: pairedCheckInRejected,
+    derived_warnings: derivedWarnings,
     project_code: asOptionalString(raw['project_code']),
     project_name: asOptionalString(raw['project_name']),
   };
@@ -330,13 +340,43 @@ export async function syncAttendanceBatch(
     .filter(isRecord)
     .map((entry) => {
       const errorMsg = asOptionalString(entry['error']);
+      const ok = entry['ok'] === true;
+      const code = asNonEmptyString(entry['code']) ?? 'UNKNOWN';
+      const httpStatus =
+        typeof entry['httpStatus'] === 'number'
+          ? entry['httpStatus']
+          : typeof entry['status'] === 'number'
+            ? entry['status']
+            : ok
+              ? 200
+              : 500;
+      const rawStatus = typeof entry['status'] === 'string' ? entry['status'].trim().toLowerCase() : '';
+      const status =
+        rawStatus === 'applied' ||
+        rawStatus === 'duplicate' ||
+        rawStatus === 'conflict' ||
+        rawStatus === 'rejected'
+          ? rawStatus
+          : ok
+            ? code === 'duplicate'
+              ? 'duplicate'
+              : 'applied'
+            : httpStatus === 409
+              ? 'conflict'
+              : 'rejected';
+      const retryable = entry['retryable'] === true;
+      const targetEntityId =
+        asOptionalString(entry['targetEntityId']) ?? asOptionalString(entry['entityId']);
+
       return {
         clientEventId: asNonEmptyString(entry['clientEventId']) ?? '',
         kind: asNonEmptyString(entry['kind']) ?? 'attendance',
-        ok: entry['ok'] === true,
-        status: typeof entry['status'] === 'number' ? entry['status'] : 500,
-        code: asNonEmptyString(entry['code']) ?? 'UNKNOWN',
-        targetEntityId: asOptionalString(entry['targetEntityId']),
+        ok,
+        status,
+        httpStatus,
+        retryable,
+        code,
+        targetEntityId,
         ...(errorMsg ? { error: errorMsg } : {}),
       };
     });

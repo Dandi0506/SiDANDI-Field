@@ -2,6 +2,7 @@ import type {
   AttendanceRecord,
   AttendanceType,
   BiometricExtensionSlot,
+  SyncBatchEventResult,
 } from '../types/attendance.ts';
 import type { FieldAssignment } from '../types/field.ts';
 
@@ -28,6 +29,9 @@ export interface DailyAttendanceHistoryRow {
   readonly checkOut: AttendanceRecord | null;
   readonly flags: ReadonlyArray<string>;
   readonly distanceFromSiteM: number | null;
+  readonly reviewStatus: string | null;
+  readonly pairedCheckInRejected: boolean;
+  readonly derivedWarnings: ReadonlyArray<string>;
 }
 
 export const INITIAL_BIOMETRIC_EXTENSION_SLOT: BiometricExtensionSlot = {
@@ -167,12 +171,35 @@ export function groupAttendanceHistoryByDate(
       const distanceFromSiteM =
         pair.checkIn?.distance_from_site_m ?? pair.checkOut?.distance_from_site_m ?? null;
 
+      const warningSet = new Set<string>();
+      for (const w of pair.checkIn?.derived_warnings ?? []) warningSet.add(w);
+      for (const w of pair.checkOut?.derived_warnings ?? []) warningSet.add(w);
+      const pairedCheckInRejected =
+        Boolean(pair.checkOut?.paired_check_in_rejected) ||
+        Boolean(pair.checkIn?.paired_check_in_rejected) ||
+        warningSet.has('PAIRED_CHECK_IN_REJECTED');
+      if (pairedCheckInRejected) {
+        warningSet.add('PAIRED_CHECK_IN_REJECTED');
+      }
+
+      const inStatus = pair.checkIn?.review_status ?? null;
+      const outStatus = pair.checkOut?.review_status ?? null;
+      const reviewStatus =
+        inStatus === 'rejected' || outStatus === 'rejected'
+          ? 'rejected'
+          : inStatus === 'pending' || outStatus === 'pending'
+            ? 'pending'
+            : (outStatus ?? inStatus);
+
       return {
         workDate,
         checkIn: pair.checkIn,
         checkOut: pair.checkOut,
         flags: Array.from(flagSet),
         distanceFromSiteM,
+        reviewStatus,
+        pairedCheckInRejected,
+        derivedWarnings: Array.from(warningSet),
       };
     });
 }
@@ -198,5 +225,60 @@ export function formatGpsStatusLabel(status: string): string {
       return 'Akurasi GPS Rendah (Advisory)';
     default:
       return 'Lokasi Tidak Tersedia (Advisory)';
+  }
+}
+
+export type OfflineSyncQueueDisposition =
+  | 'remove'
+  | 'pending_sync'
+  | 'sync_conflict'
+  | 'sync_rejected';
+
+/**
+ * Classifies a POST /api/v1/field/sync/batch item result strictly using backend
+ * `ok`, string `status`, numeric `httpStatus`, and `retryable` flag.
+ */
+export function classifyOfflineSyncOutcome(
+  result: Pick<SyncBatchEventResult, 'ok' | 'status' | 'httpStatus' | 'code' | 'retryable'>,
+): OfflineSyncQueueDisposition {
+  if (result.ok || result.status === 'duplicate' || result.code === 'duplicate') {
+    return 'remove';
+  }
+  if (result.retryable) {
+    return 'pending_sync';
+  }
+  if (result.httpStatus === 409 || result.status === 'conflict') {
+    return 'sync_conflict';
+  }
+  return 'sync_rejected';
+}
+
+export function formatReviewStatusLabel(status: string | null | undefined): string {
+  switch ((status ?? '').trim().toLowerCase()) {
+    case 'recorded_direct':
+      return 'Tercatat (Online)';
+    case 'recorded_by_authority':
+      return 'Tercatat (Otoritas)';
+    case 'approved':
+      return 'Disetujui';
+    case 'auto_verified':
+      return 'Terverifikasi Otomatis';
+    case 'pending':
+      return 'Menunggu Review';
+    case 'rejected':
+      return 'Ditolak';
+    case 'legacy_recorded':
+      return 'Catatan Lama';
+    default:
+      return '';
+  }
+}
+
+export function formatDerivedWarningLabel(warning: string): string {
+  switch (warning.trim()) {
+    case 'PAIRED_CHECK_IN_REJECTED':
+      return 'Check-In pasangan ditolak';
+    default:
+      return warning;
   }
 }
