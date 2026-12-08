@@ -6,10 +6,17 @@ export const FIELD_ROUTES = {
   login: '/field/login',
   home: '/field/',
   projects: '/field/projects',
+  teamEntry: '/field/team-entry',
   profile: '/field/profile',
 } as const;
 
-export type FieldRouteId = 'login' | 'home' | 'projects' | 'profile' | 'not-found';
+export type FieldRouteId =
+  | 'login'
+  | 'home'
+  | 'projects'
+  | 'team-entry'
+  | 'profile'
+  | 'not-found';
 
 export interface FieldRouteMatch {
   readonly id: FieldRouteId;
@@ -86,6 +93,8 @@ export function resolveFieldRoute(rawPath: string): FieldRouteMatch {
       return { id: 'home', path: FIELD_ROUTES.home, isProtected: true };
     case FIELD_ROUTES.projects:
       return { id: 'projects', path: FIELD_ROUTES.projects, isProtected: true };
+    case FIELD_ROUTES.teamEntry:
+      return { id: 'team-entry', path: FIELD_ROUTES.teamEntry, isProtected: true };
     case FIELD_ROUTES.profile:
       return { id: 'profile', path: FIELD_ROUTES.profile, isProtected: true };
     default:

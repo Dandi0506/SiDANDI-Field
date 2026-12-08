@@ -129,6 +129,10 @@ export function parseAttendanceRecord(raw: unknown): AttendanceRecord | null {
     derived_warnings: derivedWarnings,
     project_code: asOptionalString(raw['project_code']),
     project_name: asOptionalString(raw['project_name']),
+    recorded_by: asOptionalString(raw['recorded_by']),
+    employee_name: asOptionalString(raw['employee_name']),
+    employee_position: asOptionalString(raw['employee_position']),
+    project_id: asPositiveInt(raw['project_id']),
   };
 }
 

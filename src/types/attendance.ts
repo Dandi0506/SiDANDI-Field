@@ -73,6 +73,10 @@ export interface AttendanceRecord {
   readonly derived_warnings?: ReadonlyArray<string>;
   readonly project_code?: string | null;
   readonly project_name?: string | null;
+  readonly recorded_by?: string | null;
+  readonly employee_name?: string | null;
+  readonly employee_position?: string | null;
+  readonly project_id?: number | null;
 }
 
 export interface UploadedFieldMedia {
@@ -103,6 +107,29 @@ export interface SubmitAttendanceResult {
   readonly ok: true;
   readonly status: 'applied' | 'duplicate';
   readonly targetEntityId: string;
+  readonly record: AttendanceRecord | null;
+}
+
+export interface SubmitTraditionalAttendanceInput {
+  readonly clientEventId: string;
+  readonly assignmentId: string;
+  readonly targetEmployeeId: number;
+  readonly attendanceType: AttendanceType;
+  readonly clientTimestamp: string;
+  readonly sourceReference: string;
+  readonly pairedCheckInId?: string | null;
+}
+
+export interface OperatorResubmitInput {
+  readonly attendanceId: string;
+  readonly expectedRevisionNo: number;
+  readonly reason: string;
+  readonly clientTimestamp?: string;
+  readonly sourceReference?: string;
+}
+
+export interface WorkflowMutationResult {
+  readonly ok: true;
   readonly record: AttendanceRecord | null;
 }
 

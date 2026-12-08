@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FIELD_NAV_ITEMS } from '../app/navItems.ts';
+import { FIELD_NAV_ITEMS, type NavItem } from '../app/navItems.ts';
 import type { FieldRouteId } from '../app/router.ts';
 import type { PwaInstallStatus, ServiceWorkerState } from '../types/pwa.ts';
 import { AppHeader } from './AppHeader.tsx';
@@ -8,6 +8,7 @@ import { OfflineBanner } from './OfflineBanner.tsx';
 
 export interface MobileNavShellProps {
   readonly activeRoute: FieldRouteId;
+  readonly navItems?: readonly NavItem[];
   readonly isOnline: boolean;
   readonly swState: ServiceWorkerState;
   readonly installStatus: PwaInstallStatus;
@@ -19,6 +20,7 @@ export interface MobileNavShellProps {
 
 export function MobileNavShell({
   activeRoute,
+  navItems = FIELD_NAV_ITEMS,
   isOnline,
   swState,
   installStatus,
@@ -33,7 +35,7 @@ export function MobileNavShell({
 
       <div className="field-shell__body">
         <nav className="field-nav" aria-label="Navigasi utama SiDANDI Field">
-          {FIELD_NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeRoute === item.id;
             return (
               <a

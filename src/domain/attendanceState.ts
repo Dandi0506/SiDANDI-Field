@@ -38,6 +38,43 @@ export interface DailyAttendanceHistoryRow {
   readonly derivedWarnings: ReadonlyArray<string>;
 }
 
+const TIMEZONE_ISO_OFFSETS: Readonly<Record<string, string>> = {
+  'Asia/Jakarta': '+07:00',
+  'Asia/Makassar': '+08:00',
+  'Asia/Jayapura': '+09:00',
+};
+
+export function formatDatetimeLocalInProjectTz(
+  isoTimestamp: string,
+  projectTimezone: string,
+): string {
+  const ms = Date.parse(isoTimestamp);
+  if (!Number.isFinite(ms)) return '';
+  const offsetMinutes = TIMEZONE_OFFSET_MINUTES[projectTimezone] ?? 420;
+  const shifted = new Date(ms + offsetMinutes * 60_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+export function parseDatetimeLocalInProjectTz(
+  localInput: string,
+  projectTimezone: string,
+): string | null {
+  const clean = localInput.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(clean)) {
+    return null;
+  }
+  const offset = TIMEZONE_ISO_OFFSETS[projectTimezone] ?? '+07:00';
+  const withSeconds = clean.length === 16 ? `${clean}:00` : clean;
+  const ms = Date.parse(`${withSeconds}${offset}`);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
 export const INITIAL_BIOMETRIC_EXTENSION_SLOT: BiometricExtensionSlot = {
   enabled: false,
   biometricVerificationId: null,

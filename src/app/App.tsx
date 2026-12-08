@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { FIELD_NAV_ITEMS, resolveFieldNavItems } from './navItems.ts';
 import {
   FIELD_ROUTES,
   fieldRouter,
@@ -19,6 +20,7 @@ import { LoginPage } from '../pages/LoginPage.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { ProfilePage } from '../pages/ProfilePage.tsx';
 import { ProjectsPage } from '../pages/ProjectsPage.tsx';
+import { TeamEntryPage } from '../pages/TeamEntryPage.tsx';
 import { fieldContextStore } from '../services/fieldContextStore.ts';
 
 export function App() {
@@ -165,6 +167,14 @@ export function App() {
         onRefresh={handleRefreshContext}
       />
     );
+  } else if (decision.route.id === 'team-entry') {
+    screenContent = (
+      <TeamEntryPage
+        fieldContext={fieldContext}
+        isOnline={isOnline}
+        onNavigate={handleNavigate}
+      />
+    );
   } else if (decision.route.id === 'profile') {
     screenContent = (
       <ProfilePage
@@ -178,9 +188,14 @@ export function App() {
     );
   }
 
+  const navItems = fieldContext.identity
+    ? resolveFieldNavItems(fieldContext.identity)
+    : FIELD_NAV_ITEMS;
+
   return (
     <MobileNavShell
       activeRoute={decision.route.id}
+      navItems={navItems}
       isOnline={isOnline}
       swState={swState}
       installStatus={installStatus}
