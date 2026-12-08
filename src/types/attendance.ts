@@ -128,6 +128,22 @@ export interface OperatorResubmitInput {
   readonly sourceReference?: string;
 }
 
+export type ReviewAttendanceDecision = 'approved' | 'rejected';
+
+export interface SubmitAttendanceReviewInput {
+  readonly attendanceId: string;
+  readonly decision: ReviewAttendanceDecision;
+  readonly reason?: string;
+}
+
+export interface DataCorrectionInput {
+  readonly attendanceId: string;
+  readonly expectedRevisionNo: number;
+  readonly reason: string;
+  readonly clientTimestamp?: string;
+  readonly sourceReference?: string;
+}
+
 export interface WorkflowMutationResult {
   readonly ok: true;
   readonly record: AttendanceRecord | null;

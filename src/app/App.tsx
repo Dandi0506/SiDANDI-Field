@@ -20,6 +20,7 @@ import { LoginPage } from '../pages/LoginPage.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { ProfilePage } from '../pages/ProfilePage.tsx';
 import { ProjectsPage } from '../pages/ProjectsPage.tsx';
+import { SupervisorReviewPage } from '../pages/SupervisorReviewPage.tsx';
 import { TeamEntryPage } from '../pages/TeamEntryPage.tsx';
 import { fieldContextStore } from '../services/fieldContextStore.ts';
 
@@ -170,6 +171,14 @@ export function App() {
   } else if (decision.route.id === 'team-entry') {
     screenContent = (
       <TeamEntryPage
+        fieldContext={fieldContext}
+        isOnline={isOnline}
+        onNavigate={handleNavigate}
+      />
+    );
+  } else if (decision.route.id === 'review') {
+    screenContent = (
+      <SupervisorReviewPage
         fieldContext={fieldContext}
         isOnline={isOnline}
         onNavigate={handleNavigate}

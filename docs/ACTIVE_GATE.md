@@ -7,7 +7,7 @@
 active_phase: "Phase 4 / Gate FE"
 active_blueprint: "docs/FE_ATTENDANCE_BLUEPRINT.md"
 blueprint_status: "APPROVED BY OWNER (OOD-FE-1..3 LOCKED)"
-implementation_authorization: "BELUM DIOTORISASI untuk FE-3..FE-5 (FE-2 PASS & QA-verified)"
+implementation_authorization: "BELUM DIOTORISASI untuk FE-4..FE-5 (FE-3 PASS & QA-verified)"
 upstream_backend_repo: "D:/DANDI2/SiDANDI"
 upstream_backend_gate_ref: "../SiDANDI/docs/ACTIVE_GATE.md"
 
@@ -20,13 +20,13 @@ completed_baseline_gates:
   - "P0 + P1 + P2 Field Hardening — Offline pending_sync filter & 503 fallback, Cross-Tab navigator.locks + deviceToken + requires2faSetup notice, Review metadata & rejection reason UI (VERIFIED @ commit 182c3de, 43/43 tests + typecheck + lint + build PASS)"
   - "FE-1 (PASS — ensureFreshAccessToken pre-flight for POST /media, src/domain/fieldErrors.ts 1-to-1 error mapper, 409 DUPLICATE_ATTENDANCE -> sync_rejected, FallbackPanel assignment metadata; 45/45 tests + typecheck + lint + build + QA PASS)"
   - "FE-2 (PASS — src/services/fieldWorkflowService.ts, src/pages/TeamEntryPage.tsx /field/team-entry, recorded_by/employee_name/project_id parser, OOD-FE-3 Opsi A nav, tests/gate6-operator.test.ts; 50/50 tests + typecheck + lint + build + QA PASS)"
+  - "FE-3 (PASS — SupervisorReviewPage /field/review, SupervisorReviewCard, SupervisorCorrectionCard, .field-nav 3..5-tab responsive layout, OOD-3.2-1 & OOD-3.2-2 Option A contracts, tests/gate7-supervisor.test.ts; 55/55 tests + typecheck + lint + build + QA PASS)"
 
 planned_subgates:
-  - "FE-3: Supervisor Single-Item Review Queue & Authority Entry/Correction UI/Service (OPEN)"
   - "FE-4: Admin/HR Reopen, Reopen-Cycle Correction, & /summary attendanceBreakdown UI (OPEN — OOD-FE-2 = Opsi A LOCKED)"
   - "FE-5: Final Integration Verification, Strict CSP Guard, typecheck/lint/build & QA Gate (OPEN)"
 
-next_subgate: "FE-3 (menunggu otorisasi Owner — disarankan /uiux-cycle Supervisor Review Queue)"
+next_subgate: "FE-4 (menunggu otorisasi Owner — disarankan /uiux-cycle Admin Summary & Reopen)"
 
 open_owner_decisions:
   - id: "OOD-FE-1"

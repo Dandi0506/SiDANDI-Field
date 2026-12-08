@@ -5,14 +5,17 @@ import {
 } from './attendanceService.ts';
 import type {
   AttendanceRecord,
+  DataCorrectionInput,
   OperatorResubmitInput,
   SubmitAttendanceResult,
+  SubmitAttendanceReviewInput,
   SubmitTraditionalAttendanceInput,
   WorkflowMutationResult,
 } from '../types/attendance.ts';
 import type { FieldAssignment, FieldUserIdentity } from '../types/field.ts';
 
 export const FIELD_ATTENDANCES_TRADITIONAL_PATH = '/api/v1/field/attendances/traditional';
+export const FIELD_ATTENDANCES_REVIEW_PATH = '/api/v1/field/attendances/review';
 export const FIELD_ATTENDANCES_CORRECT_PATH = '/api/v1/field/attendances/correct';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -133,13 +136,9 @@ export function buildTraditionalAttendancePayload(
   return body;
 }
 
-/**
- * Builds an allowlisted payload for `POST /api/v1/field/attendances/correct`
- * with `mode: 'operator_resubmit'` (`expectedRevisionNo`, `reason`, and at least one
- * of `clientTimestamp` / `sourceReference` per `OOD-3.2-2` Option A).
- */
-export function buildOperatorResubmitPayload(
-  input: OperatorResubmitInput,
+function buildCorrectionOrResubmitPayload(
+  mode: 'operator_resubmit' | 'data_correction',
+  input: OperatorResubmitInput | DataCorrectionInput,
 ): Readonly<Record<string, unknown>> {
   const attendanceId = input.attendanceId.trim();
   const reason = input.reason.trim();
@@ -158,14 +157,16 @@ export function buildOperatorResubmitPayload(
   }
   if (!reason) {
     throw new ApiClientError(
-      'Alasan perbaikan (reason) wajib diisi saat mengajukan ulang proposal.',
+      mode === 'operator_resubmit'
+        ? 'Alasan perbaikan (reason) wajib diisi saat mengajukan ulang proposal.'
+        : 'Alasan koreksi (reason) wajib diisi.',
       400,
       'VALIDATION_ERROR',
     );
   }
   if (!nextTs && !nextRef) {
     throw new ApiClientError(
-      'Ubah waktu absensi atau referensi sumber sebelum mengajukan ulang.',
+      'Ubah waktu absensi atau referensi sumber sebelum menyimpan.',
       400,
       'NO_EFFECTIVE_CHANGE',
     );
@@ -173,7 +174,7 @@ export function buildOperatorResubmitPayload(
 
   const body: Record<string, unknown> = {
     attendanceId,
-    mode: 'operator_resubmit',
+    mode,
     expectedRevisionNo: input.expectedRevisionNo,
     reason,
   };
@@ -186,6 +187,101 @@ export function buildOperatorResubmitPayload(
   }
 
   return body;
+}
+
+/**
+ * Builds an allowlisted payload for `POST /api/v1/field/attendances/correct`
+ * with `mode: 'operator_resubmit'` (`expectedRevisionNo`, `reason`, and at least one
+ * of `clientTimestamp` / `sourceReference` per `OOD-3.2-2` Option A).
+ */
+export function buildOperatorResubmitPayload(
+  input: OperatorResubmitInput,
+): Readonly<Record<string, unknown>> {
+  return buildCorrectionOrResubmitPayload('operator_resubmit', input);
+}
+
+/**
+ * Builds an allowlisted payload for `POST /api/v1/field/attendances/correct`
+ * with `mode: 'data_correction'` (`expectedRevisionNo`, `reason`, `clientTimestamp?`,
+ * `sourceReference?`).
+ */
+export function buildDataCorrectionPayload(
+  input: DataCorrectionInput,
+): Readonly<Record<string, unknown>> {
+  return buildCorrectionOrResubmitPayload('data_correction', input);
+}
+
+/**
+ * Builds a strict single-item allowlisted payload for `POST /api/v1/field/attendances/review`.
+ * Rejects empty `reason` on `rejected` and emits zero batch or authoritative fields.
+ */
+export function buildReviewAttendancePayload(
+  input: SubmitAttendanceReviewInput,
+): Readonly<Record<string, unknown>> {
+  const attendanceId = input.attendanceId.trim();
+  if (!attendanceId) {
+    throw new ApiClientError('attendanceId wajib diisi.', 400, 'VALIDATION_ERROR');
+  }
+  if (input.decision !== 'approved' && input.decision !== 'rejected') {
+    throw new ApiClientError(
+      "decision harus bernilai 'approved' atau 'rejected'.",
+      400,
+      'VALIDATION_ERROR',
+    );
+  }
+  const cleanReason = input.reason?.trim() ?? '';
+  if (input.decision === 'rejected' && !cleanReason) {
+    throw new ApiClientError(
+      'Alasan penolakan (reason) wajib diisi saat menolak absensi.',
+      400,
+      'VALIDATION_ERROR',
+    );
+  }
+
+  return cleanReason
+    ? { attendanceId, decision: input.decision, reason: cleanReason }
+    : { attendanceId, decision: input.decision };
+}
+
+/**
+ * Extended Dual Self-Approval Guard for UI locking: returns `true` when the caller
+ * owns the attendance (`employee_id`) or recorded/submitted it (`recorded_by`, case-insensitive).
+ */
+export function isSelfApprovalBlockedForReview(
+  record: Pick<AttendanceRecord, 'employee_id' | 'recorded_by'>,
+  identity: Pick<FieldUserIdentity, 'employeeId' | 'username'>,
+): boolean {
+  if (identity.employeeId !== null && record.employee_id === identity.employeeId) {
+    return true;
+  }
+  const cleanUser = identity.username.trim().toLowerCase();
+  const cleanRecordedBy = (record.recorded_by ?? '').trim().toLowerCase();
+  return Boolean(cleanUser && cleanRecordedBy && cleanUser === cleanRecordedBy);
+}
+
+/**
+ * Filters `pending` attendance items eligible for Supervisor single-item review
+ * (`field_pwa_offline_sync` & `operator_proposal` per `OOD-3.2-1` Option A).
+ */
+export function filterSupervisorReviewQueue(
+  records: ReadonlyArray<AttendanceRecord>,
+): ReadonlyArray<AttendanceRecord> {
+  return records.filter(
+    (rec) =>
+      rec.review_status === 'pending' &&
+      (rec.attendance_source === 'field_pwa_offline_sync' ||
+        rec.attendance_source === 'operator_proposal'),
+  );
+}
+
+/**
+ * Filters authoritative attendance records (`recorded_by_authority`) eligible for
+ * Supervisor `data_correction` within `OOD-3.2-2` Option A bounds.
+ */
+export function filterAuthorityCorrectionRecords(
+  records: ReadonlyArray<AttendanceRecord>,
+): ReadonlyArray<AttendanceRecord> {
+  return records.filter((rec) => rec.review_status === 'recorded_by_authority');
 }
 
 /**
@@ -266,28 +362,63 @@ export async function submitTraditionalAttendance(
   };
 }
 
-/**
- * Resubmits an Operator Komputer's rejected proposal (`mode: 'operator_resubmit'`).
- */
-export async function resubmitOperatorProposal(
-  input: OperatorResubmitInput,
+async function executeWorkflowMutation(
+  path: string,
+  body: Readonly<Record<string, unknown>>,
+  invalidMessage: string,
 ): Promise<WorkflowMutationResult> {
-  const body = buildOperatorResubmitPayload(input);
-  const raw = await apiRequest<unknown>(FIELD_ATTENDANCES_CORRECT_PATH, {
+  const raw = await apiRequest<unknown>(path, {
     method: 'POST',
     body,
   });
 
   if (!isRecord(raw) || raw['ok'] !== true) {
-    throw new ApiClientError(
-      'Respons resubmit proposal dari server tidak valid.',
-      502,
-      'INVALID_ATTENDANCE_RESPONSE',
-    );
+    throw new ApiClientError(invalidMessage, 502, 'INVALID_ATTENDANCE_RESPONSE');
   }
 
   return {
     ok: true,
     record: parseAttendanceRecord(raw['record']),
   };
+}
+
+/**
+ * Resubmits an Operator Komputer's rejected proposal (`mode: 'operator_resubmit'`).
+ */
+export function resubmitOperatorProposal(
+  input: OperatorResubmitInput,
+): Promise<WorkflowMutationResult> {
+  return executeWorkflowMutation(
+    FIELD_ATTENDANCES_CORRECT_PATH,
+    buildOperatorResubmitPayload(input),
+    'Respons resubmit proposal dari server tidak valid.',
+  );
+}
+
+/**
+ * Submits a Supervisor single-item review (`POST /api/v1/field/attendances/review`).
+ * Strictly non-idempotent: caller handles `503 TRANSIENT_DB_ERROR` manually without auto-retry.
+ */
+export function submitAttendanceReview(
+  input: SubmitAttendanceReviewInput,
+): Promise<WorkflowMutationResult> {
+  return executeWorkflowMutation(
+    FIELD_ATTENDANCES_REVIEW_PATH,
+    buildReviewAttendancePayload(input),
+    'Respons review absensi dari server tidak valid.',
+  );
+}
+
+/**
+ * Submits a Supervisor/Admin `data_correction` (`POST /api/v1/field/attendances/correct`).
+ * Strictly non-idempotent with `expectedRevisionNo` optimistic concurrency.
+ */
+export function submitDataCorrection(
+  input: DataCorrectionInput,
+): Promise<WorkflowMutationResult> {
+  return executeWorkflowMutation(
+    FIELD_ATTENDANCES_CORRECT_PATH,
+    buildDataCorrectionPayload(input),
+    'Respons koreksi absensi dari server tidak valid.',
+  );
 }
