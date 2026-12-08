@@ -187,6 +187,142 @@ function isRequestSafeToRetryAfterRefresh(
 }
 
 let inFlightRefresh: Promise<RefreshResult> | null = null;
+const CROSS_TAB_REFRESH_LOCK_NAME = 'sidandi_field_auth_refresh_lock';
+const CROSS_TAB_LEASE_KEY = 'sidandi_field_auth_refresh_lock_v1';
+const CROSS_TAB_CHANNEL_NAME = 'sidandi_field_auth_sync_v1';
+const CROSS_TAB_LEASE_TTL_MS = 5_000;
+
+interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+interface SessionSyncedMessage {
+  readonly type: 'session_refreshed';
+  readonly accessToken: string;
+  readonly accessExpiresAt: string;
+  readonly user: AuthSessionUser;
+}
+
+let syncChannel: BroadcastChannel | null = null;
+
+function ensureCrossTabSyncListener(): void {
+  if (syncChannel || typeof globalThis.BroadcastChannel !== 'function') return;
+  try {
+    const ch = new globalThis.BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
+    (ch as unknown as { unref?: () => void }).unref?.();
+    ch.onmessage = (event: MessageEvent<unknown>) => {
+      const data = event.data as Partial<SessionSyncedMessage> | null;
+      if (
+        data &&
+        data.type === 'session_refreshed' &&
+        typeof data.accessToken === 'string' &&
+        typeof data.accessExpiresAt === 'string' &&
+        data.user &&
+        typeof data.user.username === 'string'
+      ) {
+        try {
+          tokenStore.setSession({
+            accessToken: data.accessToken,
+            accessExpiresAt: data.accessExpiresAt,
+            user: data.user,
+          });
+        } catch {
+          // Ignore malformed broadcast payload
+        }
+      }
+    };
+    syncChannel = ch;
+  } catch {
+    syncChannel = null;
+  }
+}
+
+function broadcastRefreshedSession(msg: SessionSyncedMessage): void {
+  if (typeof globalThis.BroadcastChannel !== 'function') return;
+  try {
+    if (syncChannel) {
+      syncChannel.postMessage(msg);
+      return;
+    }
+    const tmp = new globalThis.BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
+    (tmp as unknown as { unref?: () => void }).unref?.();
+    tmp.postMessage(msg);
+    tmp.close();
+  } catch {
+    // Ignore broadcast errors
+  }
+}
+
+async function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+  if (locks && typeof locks.request === 'function') {
+    return locks.request(CROSS_TAB_REFRESH_LOCK_NAME, fn);
+  }
+
+  let storage: Storage | null = null;
+  try {
+    if (typeof globalThis.localStorage !== 'undefined' && globalThis.localStorage !== null) {
+      storage = globalThis.localStorage;
+    }
+  } catch {
+    storage = null;
+  }
+
+  if (!storage) {
+    return fn();
+  }
+
+  const parseLeaseRecord = (rawValue: string | null): { owner: string; expiresAt: number } | null => {
+    if (!rawValue) return null;
+    try {
+      const parsed = JSON.parse(rawValue) as { owner?: unknown; expiresAt?: unknown };
+      if (typeof parsed?.owner !== 'string') return null;
+      return { owner: parsed.owner, expiresAt: Number(parsed.expiresAt || 0) };
+    } catch {
+      return null;
+    }
+  };
+
+  const owner = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + 1_500;
+  let acquired = false;
+  while (Date.now() < deadline) {
+    try {
+      const now = Date.now();
+      const existing = parseLeaseRecord(storage.getItem(CROSS_TAB_LEASE_KEY));
+      const expired = !existing || !Number.isFinite(existing.expiresAt) || existing.expiresAt <= now;
+      if (expired) {
+        storage.setItem(
+          CROSS_TAB_LEASE_KEY,
+          JSON.stringify({ owner, expiresAt: now + CROSS_TAB_LEASE_TTL_MS }),
+        );
+        const verified = parseLeaseRecord(storage.getItem(CROSS_TAB_LEASE_KEY));
+        if (verified?.owner === owner) {
+          acquired = true;
+          break;
+        }
+      }
+    } catch {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  try {
+    return await fn();
+  } finally {
+    if (acquired) {
+      try {
+        const current = parseLeaseRecord(storage.getItem(CROSS_TAB_LEASE_KEY));
+        if (current?.owner === owner) {
+          storage.removeItem(CROSS_TAB_LEASE_KEY);
+        }
+      } catch {
+        // Ignore storage release errors
+      }
+    }
+  }
+}
 
 async function executeRefreshRequest(): Promise<RefreshResult> {
   const headers = buildFieldHeaders(undefined, {
@@ -293,7 +429,36 @@ export function refreshAccessToken(): Promise<RefreshResult> {
     return inFlightRefresh;
   }
 
-  const promise = executeRefreshRequest().finally(() => {
+  ensureCrossTabSyncListener();
+  const tokenBeforeLock = tokenStore.getAccessToken({ leewayMs: 0 });
+
+  const promise = withCrossTabRefreshLock<RefreshResult>(async () => {
+    const freshAfterWait = tokenStore.getAccessToken({ leewayMs: 60_000 });
+    if (freshAfterWait && freshAfterWait !== tokenBeforeLock) {
+      const snap = tokenStore.getSnapshot();
+      if (snap.accessExpiresAt && snap.user) {
+        return {
+          ok: true as const,
+          accessExpiresAt: snap.accessExpiresAt,
+          user: snap.user,
+        };
+      }
+    }
+
+    const result = await executeRefreshRequest();
+    if (result.ok) {
+      const issuedToken = tokenStore.getAccessToken({ leewayMs: 0 });
+      if (issuedToken) {
+        broadcastRefreshedSession({
+          type: 'session_refreshed',
+          accessToken: issuedToken,
+          accessExpiresAt: result.accessExpiresAt,
+          user: result.user,
+        });
+      }
+    }
+    return result;
+  }).finally(() => {
     if (inFlightRefresh === promise) {
       inFlightRefresh = null;
     }
@@ -304,6 +469,14 @@ export function refreshAccessToken(): Promise<RefreshResult> {
 
 export function resetRefreshCoordinatorForTests(): void {
   inFlightRefresh = null;
+  if (syncChannel) {
+    try {
+      syncChannel.close();
+    } catch {
+      // Ignore close error
+    }
+    syncChannel = null;
+  }
 }
 
 async function performRawFetch(

@@ -8,6 +8,7 @@ import {
   retryBootstrapSession,
   useAuthBootstrap,
 } from '../auth/useAuthSession.ts';
+import { tokenStore } from '../auth/tokenStore.ts';
 import { MobileNavShell } from '../components/MobileNavShell.tsx';
 import { useFieldContext } from '../hooks/useFieldContext.ts';
 import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
@@ -113,6 +114,34 @@ export function App() {
           fieldRouter.navigate(FIELD_ROUTES.home, { replace: true });
         }}
       />
+    );
+  }
+
+  if (authSnapshot.requires2faSetup) {
+    return (
+      <main className="auth-layout">
+        <section className="card auth-card" aria-labelledby="field-2fa-setup-heading" role="status">
+          <div className="auth-card__header">
+            <p className="auth-card__eyebrow">Keamanan Akun (2FA)</p>
+            <h1 id="field-2fa-setup-heading" className="auth-card__title">
+              Pengaturan 2FA Wajib Diaktifkan
+            </h1>
+            <p className="card__desc">
+              Kebijakan peran akun Anda mewajibkan verifikasi 2 langkah (2FA). Silakan aktifkan 2FA
+              melalui aplikasi SiDANDI Web (Profil → Keamanan 2FA) sebelum sesi berikutnya.
+            </p>
+          </div>
+          <div className="card__footer">
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              onClick={() => tokenStore.dismissRequires2faSetup()}
+            >
+              Lanjutkan ke Beranda
+            </button>
+          </div>
+        </section>
+      </main>
     );
   }
 

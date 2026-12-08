@@ -18,6 +18,7 @@ export interface AuthBoundarySnapshot {
   readonly hasAccessToken: boolean;
   readonly accessExpiresAt: string | null;
   readonly user: AuthSessionUser | null;
+  readonly requires2faSetup?: boolean;
   readonly lastError: string | null;
 }
 

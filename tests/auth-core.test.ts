@@ -20,6 +20,12 @@ import {
 } from '../src/auth/deviceId.ts';
 import { InMemoryTokenStore, tokenStore } from '../src/auth/tokenStore.ts';
 import {
+  TRUSTED_DEVICE_STORAGE_KEY,
+  clearTrustedDeviceToken,
+  getTrustedDeviceToken,
+  saveTrustedDeviceToken,
+} from '../src/auth/trustedDevice.ts';
+import {
   bootstrapFieldSession,
   loginField,
   logoutField,
@@ -593,5 +599,118 @@ describe('Phase 3 Gate 2 — AuthService (Login, 2FA, Bootstrap, Logout)', () =>
     assert.equal(outFail.networkFailed, true);
     assert.equal(tokenStore.getAccessToken(), null);
     assert.equal(tokenStore.getSnapshot().status, 'unauthenticated');
+  });
+
+  it('P1: trustedDevice stores, reads, isolates by username, clears, and degrades safely on storage errors', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    assert.equal(getTrustedDeviceToken('Dandi', storage), null);
+    saveTrustedDeviceToken('Dandi', 'devtok_alpha_1', storage);
+    saveTrustedDeviceToken('penguji', 'devtok_beta_2', storage);
+
+    assert.equal(getTrustedDeviceToken(' dandi ', storage), 'devtok_alpha_1');
+    assert.equal(getTrustedDeviceToken('PENGUJI', storage), 'devtok_beta_2');
+    assert.equal(store.has(TRUSTED_DEVICE_STORAGE_KEY), true);
+
+    assert.equal(getTrustedDeviceToken('toString', storage), null);
+    assert.equal(getTrustedDeviceToken('constructor', storage), null);
+
+    clearTrustedDeviceToken('dandi', storage);
+    assert.equal(getTrustedDeviceToken('dandi', storage), null);
+    assert.equal(getTrustedDeviceToken('penguji', storage), 'devtok_beta_2');
+
+    // Throwing storage degrades safely
+    const brokenStorage = {
+      getItem: () => {
+        throw new Error('QuotaExceeded');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceeded');
+      },
+    };
+    assert.equal(getTrustedDeviceToken('penguji', brokenStorage), null);
+    assert.doesNotThrow(() => saveTrustedDeviceToken('penguji', 'x', brokenStorage));
+  });
+
+  it('P1: loginField propagates requires2faSetup into tokenStore snapshot and dismissRequires2faSetup clears it', async () => {
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        ok: true,
+        token: 'tok_2fa_setup_needed',
+        accessExpiresAt: futureIso(30),
+        clientType: 'field',
+        username: 'ta1',
+        role: 'user',
+        namaLengkap: 'TA 1',
+        requires2faSetup: true,
+      })) as typeof fetch;
+
+    const loginRes = await loginField({ username: 'ta1', password: 'secret' });
+    assert.equal(loginRes.status, 'authenticated');
+    assert.equal(loginRes.requires2faSetup, true);
+    assert.equal(tokenStore.getSnapshot().status, 'authenticated');
+    assert.equal(tokenStore.getSnapshot().requires2faSetup, true);
+
+    tokenStore.dismissRequires2faSetup();
+    assert.equal(tokenStore.getSnapshot().status, 'authenticated');
+    assert.equal(tokenStore.getSnapshot().requires2faSetup, false);
+  });
+
+  it('P1: cross-tab navigator.locks skips duplicate HTTP refresh if another tab already updated tokenStore', async () => {
+    tokenStore.setSession({
+      accessToken: 'tok_old_before_lock',
+      accessExpiresAt: new Date(Date.now() + 5_000).toISOString(),
+      user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+    });
+
+    let fetchCount = 0;
+    globalThis.fetch = (async () => {
+      fetchCount += 1;
+      return jsonResponse({ ok: false }, 500);
+    }) as typeof fetch;
+
+    const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    let usedLockName = '';
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        locks: {
+          async request<T>(name: string, fn: () => Promise<T>): Promise<T> {
+            usedLockName = name;
+            // Simulate sibling tab completing refresh while waiting on lock
+            tokenStore.setSession({
+              accessToken: 'tok_fresh_from_sibling_tab',
+              accessExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+              user: { username: 'ta1', role: 'user', namaLengkap: 'TA 1' },
+            });
+            return fn();
+          },
+        },
+      },
+    });
+
+    try {
+      const res = await refreshAccessToken();
+      assert.equal(usedLockName, 'sidandi_field_auth_refresh_lock');
+      assert.equal(res.ok, true);
+      assert.equal(fetchCount, 0);
+      assert.equal(tokenStore.getAccessToken(), 'tok_fresh_from_sibling_tab');
+    } finally {
+      if (origNavDesc) {
+        Object.defineProperty(globalThis, 'navigator', origNavDesc);
+      } else {
+        delete (globalThis as { navigator?: unknown }).navigator;
+      }
+      resetRefreshCoordinatorForTests();
+    }
   });
 });

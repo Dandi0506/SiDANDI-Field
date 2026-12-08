@@ -8,6 +8,7 @@ export interface AccessSessionPayload {
   readonly accessToken: string;
   readonly accessExpiresAt: string;
   readonly user: AuthSessionUser;
+  readonly requires2faSetup?: boolean;
 }
 
 export interface AccessTokenReadOptions {
@@ -34,6 +35,7 @@ export class InMemoryTokenStore {
   private accessExpiresAtMs: number | null = null;
   private status: AuthBoundaryStatus = 'idle';
   private user: AuthSessionUser | null = null;
+  private requires2faSetup = false;
   private lastError: string | null = null;
   private readonly listeners = new Set<Listener>();
   private snapshot: AuthBoundarySnapshot;
@@ -49,6 +51,7 @@ export class InMemoryTokenStore {
       hasAccessToken: this.accessToken !== null,
       accessExpiresAt: this.accessExpiresAtIso,
       user: this.user,
+      requires2faSetup: this.requires2faSetup,
       lastError: this.lastError,
     };
   }
@@ -78,8 +81,15 @@ export class InMemoryTokenStore {
       role: payload.user.role,
       namaLengkap: payload.user.namaLengkap,
     };
+    this.requires2faSetup = payload.requires2faSetup === true;
     this.status = 'authenticated';
     this.lastError = null;
+    this.commit();
+  }
+
+  dismissRequires2faSetup(): void {
+    if (!this.requires2faSetup) return;
+    this.requires2faSetup = false;
     this.commit();
   }
 
@@ -89,6 +99,7 @@ export class InMemoryTokenStore {
       this.accessExpiresAtIso = null;
       this.accessExpiresAtMs = null;
       this.user = null;
+      this.requires2faSetup = false;
     }
     this.status = status;
     this.lastError = lastError;
@@ -120,6 +131,7 @@ export class InMemoryTokenStore {
     this.accessExpiresAtIso = null;
     this.accessExpiresAtMs = null;
     this.user = null;
+    this.requires2faSetup = false;
     this.lastError = null;
     this.status = nextStatus;
     this.commit();

@@ -2,6 +2,7 @@ import type {
   AttendanceRecord,
   AttendanceType,
   BiometricExtensionSlot,
+  OfflineAttendanceQueueItem,
   SyncBatchEventResult,
 } from '../types/attendance.ts';
 import type { FieldAssignment } from '../types/field.ts';
@@ -30,6 +31,9 @@ export interface DailyAttendanceHistoryRow {
   readonly flags: ReadonlyArray<string>;
   readonly distanceFromSiteM: number | null;
   readonly reviewStatus: string | null;
+  readonly reviewReason: string | null;
+  readonly reviewedBy: string | null;
+  readonly reviewedAt: string | null;
   readonly pairedCheckInRejected: boolean;
   readonly derivedWarnings: ReadonlyArray<string>;
 }
@@ -191,6 +195,13 @@ export function groupAttendanceHistoryByDate(
             ? 'pending'
             : (outStatus ?? inStatus);
 
+      const primaryReviewRecord =
+        pair.checkIn?.review_status === 'rejected'
+          ? pair.checkIn
+          : pair.checkOut?.review_status === 'rejected'
+            ? pair.checkOut
+            : (pair.checkOut ?? pair.checkIn);
+
       return {
         workDate,
         checkIn: pair.checkIn,
@@ -198,6 +209,9 @@ export function groupAttendanceHistoryByDate(
         flags: Array.from(flagSet),
         distanceFromSiteM,
         reviewStatus,
+        reviewReason: primaryReviewRecord?.review_reason ?? null,
+        reviewedBy: primaryReviewRecord?.reviewed_by ?? null,
+        reviewedAt: primaryReviewRecord?.reviewed_at ?? null,
         pairedCheckInRejected,
         derivedWarnings: Array.from(warningSet),
       };
@@ -226,6 +240,12 @@ export function formatGpsStatusLabel(status: string): string {
     default:
       return 'Lokasi Tidak Tersedia (Advisory)';
   }
+}
+
+export function filterPendingOfflineQueue(
+  items: ReadonlyArray<OfflineAttendanceQueueItem>,
+): ReadonlyArray<OfflineAttendanceQueueItem> {
+  return items.filter((item) => item.localStatus === 'pending_sync');
 }
 
 export type OfflineSyncQueueDisposition =

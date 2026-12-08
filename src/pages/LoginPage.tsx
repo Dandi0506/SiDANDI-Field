@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { mapLoginErrorToMessage } from '../auth/loginErrors.ts';
+import { getTrustedDeviceToken, saveTrustedDeviceToken } from '../auth/trustedDevice.ts';
 import {
   type FieldLogin2faRequiredResult,
   type FieldLoginCredentials,
@@ -24,6 +25,7 @@ export function LoginPage({
   const [totpCode, setTotpCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(false);
   const [challenge, setChallenge] = useState<FieldLogin2faRequiredResult | null>(null);
+  const [requires2faSetupNotice, setRequires2faSetupNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -48,9 +50,11 @@ export function LoginPage({
     setErrorMessage(null);
 
     try {
+      const storedDeviceToken = !is2faStep ? getTrustedDeviceToken(cleanUser) : null;
       const result = await submitLogin({
         username: cleanUser,
         password,
+        ...(storedDeviceToken ? { deviceToken: storedDeviceToken } : {}),
         ...(is2faStep
           ? {
               totpCode: totpCode.trim(),
@@ -66,10 +70,18 @@ export function LoginPage({
         return;
       }
 
+      if (result.deviceToken) {
+        saveTrustedDeviceToken(cleanUser, result.deviceToken);
+      }
+
       // Clear sensitive inputs immediately after successful login
       setPassword('');
       setTotpCode('');
       setChallenge(null);
+      if (result.requires2faSetup) {
+        setRequires2faSetupNotice(true);
+        return;
+      }
       onAuthenticated();
     } catch (err: unknown) {
       setErrorMessage(mapLoginErrorToMessage(err));
@@ -90,6 +102,34 @@ export function LoginPage({
     setTotpCode('');
     setTrustDevice(false);
     setErrorMessage(null);
+  }
+
+  if (requires2faSetupNotice) {
+    return (
+      <main className="auth-layout">
+        <section className="card auth-card" aria-labelledby="field-2fa-setup-heading">
+          <div className="auth-card__header">
+            <p className="auth-card__eyebrow">Keamanan Akun (2FA)</p>
+            <h1 id="field-2fa-setup-heading" className="auth-card__title">
+              Pengaturan 2FA Wajib Diaktifkan
+            </h1>
+            <p className="card__desc">
+              Kebijakan peran akun Anda mewajibkan verifikasi 2 langkah (2FA). Silakan aktifkan 2FA
+              melalui aplikasi SiDANDI Web (Profil → Keamanan 2FA) sebelum sesi berikutnya.
+            </p>
+          </div>
+          <div className="card__footer">
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              onClick={onAuthenticated}
+            >
+              Lanjutkan ke Beranda
+            </button>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   return (

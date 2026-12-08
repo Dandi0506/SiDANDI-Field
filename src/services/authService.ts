@@ -159,17 +159,20 @@ export async function loginField(
   const normalizedExpiry = new Date(expiresMs).toISOString();
   const user: AuthSessionUser = { username, role, namaLengkap };
 
+  const requires2faSetup = Boolean(data.requires2faSetup);
+
   tokenStore.setSession({
     accessToken: token,
     accessExpiresAt: normalizedExpiry,
     user,
+    requires2faSetup,
   });
 
   const result: FieldLoginSuccessResult = {
     status: 'authenticated',
     user,
     accessExpiresAt: normalizedExpiry,
-    requires2faSetup: Boolean(data.requires2faSetup),
+    requires2faSetup,
     ...(typeof data.deviceToken === 'string' && data.deviceToken.trim()
       ? { deviceToken: data.deviceToken.trim() }
       : {}),

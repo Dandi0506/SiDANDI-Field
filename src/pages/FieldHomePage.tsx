@@ -1,7 +1,18 @@
+import { useCallback, useEffect, useState } from 'react';
 import { FIELD_ROUTES } from '../app/router.ts';
 import { AttendanceSection } from '../components/AttendanceSection.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
+import {
+  filterPendingOfflineQueue,
+  formatTimeInProjectTz,
+} from '../domain/attendanceState.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
+import {
+  isIndexedDbSupported,
+  listOfflineAttendances,
+  removeOfflineAttendance,
+} from '../storage/indexedDb.ts';
+import type { OfflineAttendanceQueueItem } from '../types/attendance.ts';
 import {
   formatAssignmentRoleLabel,
   formatFieldRoleLabel,
@@ -12,6 +23,114 @@ export interface FieldHomePageProps {
   readonly isOnline: boolean;
   readonly onNavigate: (to: string) => void;
   readonly onRefresh: () => void;
+}
+
+function OfflineQueueFallbackPanel() {
+  const idbSupported = isIndexedDbSupported();
+  const [items, setItems] = useState<ReadonlyArray<OfflineAttendanceQueueItem>>([]);
+  const [loaded, setLoaded] = useState(!idbSupported);
+
+  const reloadLocalQueue = useCallback(async () => {
+    if (!idbSupported) return;
+    try {
+      const list = await listOfflineAttendances();
+      setItems(list);
+    } catch {
+      setItems([]);
+    } finally {
+      setLoaded(true);
+    }
+  }, [idbSupported]);
+
+  useEffect(() => {
+    if (!idbSupported) return;
+    let active = true;
+    listOfflineAttendances()
+      .then((list) => {
+        if (active) setItems(list);
+      })
+      .catch(() => {
+        if (active) setItems([]);
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [idbSupported]);
+
+  const handleRemove = async (clientEventId: string) => {
+    await removeOfflineAttendance(clientEventId).catch(() => {});
+    await reloadLocalQueue();
+  };
+
+  const pendingItems = filterPendingOfflineQueue(items);
+  const attentionItems = items.filter((item) => item.localStatus !== 'pending_sync');
+
+  return (
+    <section className="card" aria-labelledby="offline-fallback-heading">
+      <div className="card__head-row">
+        <div>
+          <p className="card__eyebrow">Penyimpanan Perangkat (Offline)</p>
+          <h3 id="offline-fallback-heading" className="card__title">
+            Antrean Offline Lokal ({items.length})
+          </h3>
+        </div>
+        <StatusBadge
+          label={pendingItems.length > 0 ? `${pendingItems.length} Pending` : 'Tersedia'}
+          tone={attentionItems.length > 0 ? 'err' : pendingItems.length > 0 ? 'warn' : 'info'}
+        />
+      </div>
+      <p className="card__desc">
+        {!loaded
+          ? 'Memeriksa antrean absensi lokal di perangkat…'
+          : items.length === 0
+            ? 'Tidak ada catatan absensi offline yang tertunda di perangkat ini.'
+            : `${pendingItems.length} catatan menunggu sinkronisasi, ${attentionItems.length} catatan konflik/ditolak tetap aman di IndexedDB hingga server pulih.`}
+      </p>
+      {items.length > 0 ? (
+        <ul className="assignment-list attendance__spacer">
+          {items.map((item) => (
+            <li key={item.clientEventId} className="assignment-item">
+              <div className="assignment-item__head">
+                <span className="assignment-item__code mono">
+                  {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
+                  {formatTimeInProjectTz(item.clientTimestamp, 'Asia/Jakarta')}
+                </span>
+                <StatusBadge
+                  label={
+                    item.localStatus === 'pending_sync'
+                      ? 'Pending Sync'
+                      : item.localStatus === 'sync_conflict'
+                        ? 'Konflik'
+                        : 'Ditolak'
+                  }
+                  tone={item.localStatus === 'pending_sync' ? 'warn' : 'err'}
+                />
+              </div>
+              {item.lastError ? (
+                <p className="attendance__hint" role="alert">
+                  {item.lastError}
+                </p>
+              ) : null}
+              {item.localStatus !== 'pending_sync' ? (
+                <div className="card__footer">
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => void handleRemove(item.clientEventId)}
+                  >
+                    Hapus dari Antrean
+                  </button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
 }
 
 export function FieldHomePage({
@@ -56,6 +175,7 @@ export function FieldHomePage({
             </button>
           </div>
         </section>
+        <OfflineQueueFallbackPanel />
       </div>
     );
   }

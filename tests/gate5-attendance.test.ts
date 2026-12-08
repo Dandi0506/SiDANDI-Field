@@ -10,6 +10,7 @@ import {
   INITIAL_BIOMETRIC_EXTENSION_SLOT,
   classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
+  filterPendingOfflineQueue,
   formatDerivedWarningLabel,
   formatGpsStatusLabel,
   formatReviewStatusLabel,
@@ -21,6 +22,7 @@ import {
   FIELD_MEDIA_PATH,
   FIELD_SYNC_BATCH_PATH,
   fetchAttendances,
+  parseAttendanceRecord,
   submitAttendance,
   syncAttendanceBatch,
   uploadAttendancePhoto,
@@ -384,5 +386,107 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
         }),
       (err: unknown) => err instanceof ApiClientError && err.isNetworkError === true,
     );
+  });
+
+  it('P0 & P2: filterPendingOfflineQueue excludes failed items; parseAttendanceRecord & history expose review_reason/reviewed_by', () => {
+    const queue: ReadonlyArray<OfflineAttendanceQueueItem> = [
+      {
+        clientEventId: '11111111-1111-4111-8111-111111111111',
+        assignmentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        companyId: 'nkp',
+        employeeId: 10,
+        attendanceType: 'check_in',
+        clientTimestamp: '2026-12-08T01:00:00.000Z',
+        lat: null,
+        lng: null,
+        accuracyM: null,
+        gpsStatus: 'unavailable',
+        photoBypassReason: 'Pending test',
+        localStatus: 'pending_sync',
+        createdAt: '2026-12-08T01:00:00.000Z',
+        lastError: null,
+      },
+      {
+        clientEventId: '22222222-2222-4222-8222-222222222222',
+        assignmentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        companyId: 'nkp',
+        employeeId: 10,
+        attendanceType: 'check_in',
+        clientTimestamp: '2026-12-08T01:01:00.000Z',
+        lat: null,
+        lng: null,
+        accuracyM: null,
+        gpsStatus: 'unavailable',
+        photoBypassReason: 'Conflict test',
+        localStatus: 'sync_conflict',
+        createdAt: '2026-12-08T01:01:00.000Z',
+        lastError: 'DUPLICATE_ATTENDANCE',
+      },
+      {
+        clientEventId: '33333333-3333-4333-8333-333333333333',
+        assignmentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        companyId: 'nkp',
+        employeeId: 10,
+        attendanceType: 'check_out',
+        clientTimestamp: '2026-12-08T09:00:00.000Z',
+        lat: null,
+        lng: null,
+        accuracyM: null,
+        gpsStatus: 'unavailable',
+        photoBypassReason: 'Rejected test',
+        localStatus: 'sync_rejected',
+        createdAt: '2026-12-08T09:00:00.000Z',
+        lastError: 'FUTURE_TIMESTAMP_NOT_ALLOWED',
+      },
+    ];
+
+    const pendingOnly = filterPendingOfflineQueue(queue);
+    assert.equal(pendingOnly.length, 1);
+    assert.equal(pendingOnly[0]?.clientEventId, '11111111-1111-4111-8111-111111111111');
+
+    const parsedIn = parseAttendanceRecord({
+      id: 'att-1',
+      client_event_id: '11111111-1111-4111-8111-111111111111',
+      company_id: 'nkp',
+      employee_id: 10,
+      assignment_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      work_date: '2026-12-08',
+      attendance_type: 'check_in',
+      client_timestamp: '2026-12-08T01:00:00.000Z',
+      attendance_method: 'offline_fallback',
+      attendance_source: 'field_pwa_offline_sync',
+      review_status: 'rejected',
+      review_reason: 'Foto selfie tidak sesuai lokasi proyek',
+      reviewed_by: 'sup_nkp',
+      reviewed_at: '2026-12-08T05:00:00.000Z',
+      source_reference: 'REF-101',
+    });
+    assert.ok(parsedIn);
+    assert.equal(parsedIn.review_reason, 'Foto selfie tidak sesuai lokasi proyek');
+    assert.equal(parsedIn.reviewed_by, 'sup_nkp');
+    assert.equal(parsedIn.reviewed_at, '2026-12-08T05:00:00.000Z');
+    assert.equal(parsedIn.source_reference, 'REF-101');
+    assert.equal(parsedIn.attendance_method, 'offline_fallback');
+
+    const parsedOut = parseAttendanceRecord({
+      id: 'att-2',
+      client_event_id: '44444444-4444-4444-8444-444444444444',
+      company_id: 'nkp',
+      employee_id: 10,
+      assignment_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      work_date: '2026-12-08',
+      attendance_type: 'check_out',
+      client_timestamp: '2026-12-08T09:00:00.000Z',
+      review_status: 'recorded_direct',
+      derived_warnings: ['PAIRED_CHECK_IN_REJECTED'],
+    });
+    assert.ok(parsedOut);
+
+    const grouped = groupAttendanceHistoryByDate([parsedIn, parsedOut]);
+    assert.equal(grouped.length, 1);
+    assert.equal(grouped[0]?.reviewStatus, 'rejected');
+    assert.equal(grouped[0]?.reviewReason, 'Foto selfie tidak sesuai lokasi proyek');
+    assert.equal(grouped[0]?.reviewedBy, 'sup_nkp');
+    assert.equal(grouped[0]?.pairedCheckInRejected, true);
   });
 });

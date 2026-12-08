@@ -61,9 +61,14 @@ export interface AttendanceRecord {
   readonly photo_r2_key: string | null;
   readonly photo_bypass_reason: string;
   readonly verification_flags: ReadonlyArray<string>;
+  readonly attendance_method?: AttendanceMethodKind | (string & {}) | null;
   readonly attendance_source?: AttendanceSourceKind | (string & {}) | null;
   readonly review_status?: AttendanceReviewStatus | (string & {}) | null;
   readonly revision_no?: number | null;
+  readonly review_reason?: string | null;
+  readonly reviewed_by?: string | null;
+  readonly reviewed_at?: string | null;
+  readonly source_reference?: string | null;
   readonly paired_check_in_rejected?: boolean;
   readonly derived_warnings?: ReadonlyArray<string>;
   readonly project_code?: string | null;

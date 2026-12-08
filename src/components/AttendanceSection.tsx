@@ -5,6 +5,7 @@ import {
   INITIAL_BIOMETRIC_EXTENSION_SLOT,
   classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
+  filterPendingOfflineQueue,
   formatDerivedWarningLabel,
   formatGpsStatusLabel,
   formatReviewStatusLabel,
@@ -444,11 +445,12 @@ export function AttendanceSection({
   };
 
   const handleSyncOfflineQueue = async () => {
-    if (!isOnline || syncing || offlineQueue.length === 0) return;
+    const pendingItems = filterPendingOfflineQueue(offlineQueue);
+    if (!isOnline || syncing || pendingItems.length === 0) return;
     setSyncing(true);
     setSyncMessage(null);
     try {
-      const results = await syncAttendanceBatch(offlineQueue);
+      const results = await syncAttendanceBatch(pendingItems);
       let appliedCount = 0;
       let retryableCount = 0;
       let failedCount = 0;
@@ -496,6 +498,18 @@ export function AttendanceSection({
     }
   };
 
+  const handleRemoveOfflineItem = async (clientEventId: string) => {
+    try {
+      await removeOfflineAttendance(clientEventId);
+      await loadOfflineQueue();
+    } catch {
+      setSyncMessage('Gagal menghapus catatan antrean offline dari perangkat.');
+    }
+  };
+
+  const pendingQueue = filterPendingOfflineQueue(offlineQueue);
+  const attentionQueue = offlineQueue.filter((item) => item.localStatus !== 'pending_sync');
+
   const statusBadge =
     summary.state === 'checked_out'
       ? { label: 'Selesai Hari Ini', tone: 'ok' as const }
@@ -537,7 +551,7 @@ export function AttendanceSection({
             <span className="kv-row__label">Antrean Offline Lokal</span>
             <span className="kv-row__value mono">
               {offlineQueue.length > 0
-                ? `${offlineQueue.length} menunggu sinkronisasi`
+                ? `${pendingQueue.length} pending, ${attentionQueue.length} perlu perhatian`
                 : '0 (tersinkron)'}
             </span>
           </li>
@@ -578,19 +592,61 @@ export function AttendanceSection({
           <div className="attendance__queue-box" role="status">
             <div className="card__head-row">
               <strong>Antrean Offline ({offlineQueue.length})</strong>
-              <StatusBadge label="Pending Sync" tone="warn" />
+              <StatusBadge
+                label={pendingQueue.length > 0 ? 'Pending Sync' : 'Perlu Perhatian'}
+                tone={pendingQueue.length > 0 ? 'warn' : 'err'}
+              />
             </div>
             <p className="card__desc">
-              Catatan offline belum berstatus terverifikasi server hingga sinkronisasi berhasil.
+              {pendingQueue.length > 0
+                ? 'Catatan pending belum berstatus terverifikasi server hingga sinkronisasi berhasil.'
+                : 'Semua catatan tersisa gagal disinkronkan (konflik/ditolak) dan tidak dikirim ulang otomatis.'}
             </p>
+            {attentionQueue.length > 0 ? (
+              <ul className="assignment-list attendance__spacer">
+                {attentionQueue.map((item) => (
+                  <li key={item.clientEventId} className="assignment-item">
+                    <div className="assignment-item__head">
+                      <div>
+                        <span className="assignment-item__code mono">
+                          {item.attendanceType === 'check_in' ? 'Check-In' : 'Check-Out'} •{' '}
+                          {formatTimeInProjectTz(item.clientTimestamp, tz)}
+                        </span>
+                      </div>
+                      <StatusBadge
+                        label={item.localStatus === 'sync_conflict' ? 'Konflik' : 'Ditolak'}
+                        tone="err"
+                      />
+                    </div>
+                    <p className="attendance__hint" role="alert">
+                      {item.lastError || 'Gagal disinkronkan oleh server.'}
+                    </p>
+                    <div className="card__footer">
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={syncing}
+                        onClick={() => void handleRemoveOfflineItem(item.clientEventId)}
+                      >
+                        Hapus dari Antrean
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <div className="card__footer">
               <button
                 type="button"
                 className="btn btn--primary btn--block"
-                disabled={!isOnline || syncing}
+                disabled={!isOnline || syncing || pendingQueue.length === 0}
                 onClick={() => void handleSyncOfflineQueue()}
               >
-                {syncing ? 'Menyinkronkan…' : 'Sinkronkan Antrean Sekarang'}
+                {syncing
+                  ? 'Menyinkronkan…'
+                  : pendingQueue.length > 0
+                    ? `Sinkronkan Antrean Pending (${pendingQueue.length})`
+                    : 'Tidak Ada Antrean Pending'}
               </button>
             </div>
           </div>
@@ -821,6 +877,15 @@ export function AttendanceSection({
                 {formatReviewStatusLabel(row.reviewStatus) ? (
                   <p className="attendance__hint">
                     Status Review: <strong>{formatReviewStatusLabel(row.reviewStatus)}</strong>
+                  </p>
+                ) : null}
+                {row.reviewReason ? (
+                  <p
+                    className="attendance__hint"
+                    role={row.reviewStatus === 'rejected' ? 'alert' : undefined}
+                  >
+                    Alasan Review: {row.reviewReason}
+                    {row.reviewedBy ? ` (oleh ${row.reviewedBy})` : ''}
                   </p>
                 ) : null}
                 {row.derivedWarnings.length > 0 ? (
