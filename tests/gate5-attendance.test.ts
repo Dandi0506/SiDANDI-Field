@@ -153,10 +153,13 @@ describe('Real Attendance MVP v1 — Domain State Derivation', () => {
     assert.equal(rows[0]?.pairedCheckInRejected, true);
     assert.deepEqual(rows[0]?.derivedWarnings, ['PAIRED_CHECK_IN_REJECTED']);
     assert.equal(formatReviewStatusLabel('rejected'), 'Ditolak');
-    assert.equal(formatReviewStatusLabel('pending'), 'Menunggu Review');
-    assert.equal(formatDerivedWarningLabel('PAIRED_CHECK_IN_REJECTED'), 'Check-In pasangan ditolak');
-    assert.equal(formatVerificationFlagLabel('OUT_OF_GEOFENCE'), 'Di Luar Geofence (Advisory)');
-    assert.equal(formatGpsStatusLabel('unavailable'), 'Lokasi Tidak Tersedia (Advisory)');
+    assert.equal(formatReviewStatusLabel('pending'), 'Menunggu Persetujuan');
+    assert.equal(
+      formatDerivedWarningLabel('PAIRED_CHECK_IN_REJECTED'),
+      'Absen masuk sebelumnya ditolak',
+    );
+    assert.equal(formatVerificationFlagLabel('OUT_OF_GEOFENCE'), 'Di Luar Area Proyek');
+    assert.equal(formatGpsStatusLabel('unavailable'), 'Lokasi Tidak Tersedia');
     assert.equal(INITIAL_BIOMETRIC_EXTENSION_SLOT.enabled, false);
     assert.equal(INITIAL_BIOMETRIC_EXTENSION_SLOT.enrollmentState, 'not_implemented');
   });
@@ -585,8 +588,8 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
       status: 403,
       code: 'ADMIN_CORRECTION_REQUIRES_REOPEN',
     });
-    assert.match(reopenUx.message, /review_reopen/);
-    assert.match(reopenUx.guidance, /Reopen/i);
+    assert.match(reopenUx.message, /membuka ulang/i);
+    assert.match(reopenUx.guidance, /Buka ulang/i);
 
     const queueGuidance = formatOfflineQueueErrorGuidance(
       'ASSIGNMENT_DATE_OUT_OF_RANGE: Di luar rentang tanggal penugasan.',
@@ -612,7 +615,7 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
 
     assert.equal(
       formatVerificationFlagLabel('BIOMETRIC_FACE_VERIFIED'),
-      'Biometrik Wajah Terverifikasi',
+      'Wajah Terverifikasi',
     );
 
     tokenStore.setSession({

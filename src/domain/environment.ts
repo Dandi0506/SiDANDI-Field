@@ -1,7 +1,7 @@
 export const FIELD_APP_INFO = {
   name: 'SiDANDI Field',
   version: '0.1.0',
-  phase: 'Phase 0 — Foundation',
+  phase: 'Kehadiran & Operasional Lapangan',
   basePath: '/field/',
 } as const;
 

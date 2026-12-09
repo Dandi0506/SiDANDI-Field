@@ -3,6 +3,7 @@ import { FIELD_NAV_ITEMS, type NavItem } from '../app/navItems.ts';
 import type { FieldRouteId } from '../app/router.ts';
 import type { PwaInstallStatus, ServiceWorkerState } from '../types/pwa.ts';
 import { AppHeader } from './AppHeader.tsx';
+import { NavRouteIcon } from './FieldIcons.tsx';
 import { InstallPromptBanner } from './InstallPromptBanner.tsx';
 import { OfflineBanner } from './OfflineBanner.tsx';
 
@@ -48,6 +49,9 @@ export function MobileNavShell({
                   onNavigate(item.href);
                 }}
               >
+                <span className="field-nav__icon">
+                  <NavRouteIcon id={item.id} />
+                </span>
                 <span className="field-nav__label">{item.label}</span>
               </a>
             );
@@ -64,10 +68,10 @@ export function MobileNavShell({
 
           {swState.status === 'update-available' ? (
             <div className="banner banner--info" role="status">
-              <span>Versi baru SiDANDI Field siap diterapkan.</span>
+              <span>Pembaruan aplikasi tersedia.</span>
               <button
                 type="button"
-                className="btn btn--primary"
+                className="btn btn--primary btn--compact"
                 onClick={onApplySwUpdate}
               >
                 Perbarui

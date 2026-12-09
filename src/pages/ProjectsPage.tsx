@@ -1,4 +1,7 @@
+import { FIELD_ROUTES } from '../app/router.ts';
+import { ProjectsListSkeleton } from '../components/FieldSkeletons.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
+import { formatReadableDateId, formatTimezoneLabel } from '../domain/attendanceState.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 import {
   formatAssignmentRoleLabel,
@@ -9,12 +12,14 @@ export interface ProjectsPageProps {
   readonly fieldContext: FieldContextSnapshot;
   readonly onSelectAssignment: (assignmentId: string) => void;
   readonly onRefresh: () => void;
+  readonly onNavigate?: (to: string) => void;
 }
 
 export function ProjectsPage({
   fieldContext,
   onSelectAssignment,
   onRefresh,
+  onNavigate,
 }: ProjectsPageProps) {
   const {
     phase,
@@ -26,37 +31,24 @@ export function ProjectsPage({
   } = fieldContext;
 
   if (phase === 'idle' || phase === 'loading') {
-    return (
-      <div className="page-stack">
-        <section className="card" aria-busy="true" role="status">
-          <p className="card__eyebrow">Proyek Lapangan</p>
-          <h2 className="card__title">Memuat Daftar Penugasan…</h2>
-          <p className="card__desc">
-            Mengambil seluruh penugasan proyek aktif lintas perusahaan Anda.
-          </p>
-        </section>
-      </div>
-    );
+    return <ProjectsListSkeleton />;
   }
 
   if (phase === 'error' && error) {
     return (
       <div className="page-stack">
         <section className="card" role="alert">
-          <p className="card__eyebrow">Gagal Memuat Penugasan</p>
           <h2 className="card__title">
             {error.kind === 'network'
-              ? 'Tidak Dapat Terhubung ke Server'
+              ? 'Koneksi terganggu'
               : error.kind === 'forbidden'
-                ? 'Akses Penugasan Ditolak'
-                : 'Gagal Mengambil Daftar Proyek'}
+                ? 'Akses dibatasi'
+                : 'Gagal memuat proyek'}
           </h2>
           <p className="card__desc">{error.message}</p>
-          <div className="card__footer">
-            <button type="button" className="btn btn--primary" onClick={onRefresh}>
-              Coba Lagi
-            </button>
-          </div>
+          <button type="button" className="btn btn--primary" onClick={onRefresh}>
+            Coba Lagi
+          </button>
         </section>
       </div>
     );
@@ -66,18 +58,12 @@ export function ProjectsPage({
     return (
       <div className="page-stack">
         <section className="card" aria-labelledby="projects-unmapped-heading">
-          <div className="card__head-row">
-            <div>
-              <p className="card__eyebrow">Proyek Lapangan</p>
-              <h2 id="projects-unmapped-heading" className="card__title">
-                Akun Belum Terpetakan ke Pegawai
-              </h2>
-            </div>
-            <StatusBadge label="Belum Terpetakan" tone="warn" />
-          </div>
+          <h2 id="projects-unmapped-heading" className="card__title">
+            Akun belum terhubung ke data pegawai
+          </h2>
           <p className="card__desc">
-            Pemetaan akun <code className="mono">{identity?.username ?? '-'}</code> ke
-            pegawai diperlukan sebelum daftar proyek lapangan dapat diakses.
+            Hubungi admin kantor agar akun <strong>{identity?.username ?? '-'}</strong> dihubungkan
+            ke data pegawai Anda.
           </p>
         </section>
       </div>
@@ -87,16 +73,13 @@ export function ProjectsPage({
   return (
     <div className="page-stack">
       <section className="card" aria-labelledby="projects-heading">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Penugasan Aktif (Lintas Perusahaan)</p>
-            <h2 id="projects-heading" className="card__title">
-              Proyek Anda ({assignments.length})
-            </h2>
-          </div>
+        <div className="section-head">
+          <h2 id="projects-heading" className="card__title">
+            Proyek Aktif ({assignments.length})
+          </h2>
           <button
             type="button"
-            className="btn btn--secondary btn--compact"
+            className="link-btn"
             onClick={onRefresh}
           >
             Muat Ulang
@@ -104,16 +87,15 @@ export function ProjectsPage({
         </div>
 
         {selectionNotice ? (
-          <div className="banner banner--warn" role="status">
+          <div className="banner banner--warn attendance__spacer" role="status">
             {selectionNotice}
           </div>
         ) : null}
 
         {assignments.length === 0 ? (
           <div className="empty-state" role="status">
-            <p className="empty-state__title">Belum ada penugasan proyek aktif</p>
             <p className="empty-state__desc">
-              Saat ini tidak ada penugasan aktif untuk pegawai Anda pada perusahaan mana pun.
+              Saat ini belum ada proyek aktif yang ditugaskan untuk Anda.
             </p>
           </div>
         ) : (
@@ -136,59 +118,60 @@ export function ProjectsPage({
                 >
                   <div className="assignment-item__head">
                     <div>
-                      <span className="assignment-item__code mono">
+                      <span className="assignment-item__code">
                         {asn.project_code} · {asn.company_code}
                       </span>
                       <h3 className="assignment-item__title">{asn.project_name}</h3>
                       <p className="assignment-item__company">{asn.company_name}</p>
                     </div>
                     {isSelected ? (
-                      <StatusBadge label="Aktif Dipilih" tone="ok" />
-                    ) : (
-                      <StatusBadge label={asn.company_code} tone="info" />
-                    )}
+                      <StatusBadge label="Aktif" tone="ok" />
+                    ) : null}
                   </div>
 
                   <dl className="assignment-meta">
                     <div className="assignment-meta__row">
-                      <dt>Peran Lapangan</dt>
-                      <dd>{formatFieldRoleLabel(asn.field_role)}</dd>
-                    </div>
-                    <div className="assignment-meta__row">
-                      <dt>Tipe Penugasan</dt>
-                      <dd>{formatAssignmentRoleLabel(asn.assignment_role)}</dd>
-                    </div>
-                    <div className="assignment-meta__row">
-                      <dt>Zona Waktu</dt>
-                      <dd className="mono">{asn.project_timezone}</dd>
+                      <dt>Peran</dt>
+                      <dd>
+                        {formatFieldRoleLabel(asn.field_role)} ({formatAssignmentRoleLabel(asn.assignment_role)})
+                      </dd>
                     </div>
                     <div className="assignment-meta__row">
                       <dt>Periode</dt>
-                      <dd className="mono">
-                        {asn.start_date} s/d {asn.end_date}
-                      </dd>
-                    </div>
-                    <div className="assignment-meta__row">
-                      <dt>Geofence</dt>
                       <dd>
-                        {hasGeofence
-                          ? `Radius ${asn.geofence_radius_m} m`
-                          : 'Lokasi belum diatur'}
+                        {formatReadableDateId(asn.start_date)} –{' '}
+                        {formatReadableDateId(asn.end_date)} ({formatTimezoneLabel(asn.project_timezone)})
                       </dd>
                     </div>
+                    {hasGeofence ? (
+                      <div className="assignment-meta__row">
+                        <dt>Area Lokasi</dt>
+                        <dd>Radius {asn.geofence_radius_m} m</dd>
+                      </div>
+                    ) : null}
                   </dl>
 
                   <div className="assignment-item__actions">
-                    <button
-                      type="button"
-                      className={
-                        isSelected ? 'btn btn--secondary btn--block' : 'btn btn--primary btn--block'
-                      }
-                      disabled={isSelected}
-                      onClick={() => onSelectAssignment(asn.id)}
-                    >
-                      {isSelected ? 'Konteks Proyek Aktif' : 'Pilih Proyek Ini'}
-                    </button>
+                    {isSelected && onNavigate ? (
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--block"
+                        onClick={() => onNavigate(FIELD_ROUTES.checkIn)}
+                      >
+                        Buka Halaman Absen
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={
+                          isSelected ? 'btn btn--secondary btn--block' : 'btn btn--secondary btn--block'
+                        }
+                        disabled={isSelected}
+                        onClick={() => onSelectAssignment(asn.id)}
+                      >
+                        {isSelected ? 'Sedang Aktif' : 'Pilih Proyek Ini'}
+                      </button>
+                    )}
                   </div>
                 </li>
               );

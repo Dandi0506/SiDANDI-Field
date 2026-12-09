@@ -2,14 +2,14 @@
   "id": "/field/",
   "name": "SiDANDI Field",
   "short_name": "SiDANDI Field",
-  "description": "Aplikasi PWA offline-first untuk personel lapangan SiDANDI.",
+  "description": "Aplikasi absensi dan operasional tim lapangan SiDANDI.",
   "lang": "id",
   "start_url": "/field/",
   "scope": "/field/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#0f172a",
-  "background_color": "#f8fafc",
+  "theme_color": "#2B2D31",
+  "background_color": "#2B2D31",
   "categories": ["business", "productivity"],
   "icons": [
     {

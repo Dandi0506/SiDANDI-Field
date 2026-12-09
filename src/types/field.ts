@@ -73,9 +73,22 @@ const FIELD_ROLE_LABELS: Readonly<Record<KnownFieldRole, string>> = {
 };
 
 const ASSIGNMENT_ROLE_LABELS: Readonly<Record<KnownAssignmentRole, string>> = {
-  primary: 'Utama (Primary)',
-  replacement: 'Pengganti (Replacement)',
+  primary: 'Utama',
+  replacement: 'Pengganti',
 };
+
+export function formatGlobalRoleLabel(role: string): string {
+  switch (role.trim().toLowerCase()) {
+    case 'dev':
+      return 'Pengembang Sistem';
+    case 'admin':
+      return 'Administrator';
+    case 'user':
+      return 'Pengguna';
+    default:
+      return role.trim() || 'Pengguna';
+  }
+}
 
 export function formatFieldRoleLabel(role: string): string {
   const key = role.trim().toLowerCase() as KnownFieldRole;
@@ -83,7 +96,7 @@ export function formatFieldRoleLabel(role: string): string {
     return FIELD_ROLE_LABELS[key];
   }
   const clean = role.trim();
-  return clean ? `Peran Tidak Dikenal (${clean})` : 'Peran Tidak Dikenal';
+  return clean || 'Personel Proyek';
 }
 
 export function formatAssignmentRoleLabel(role: string): string {
@@ -92,5 +105,5 @@ export function formatAssignmentRoleLabel(role: string): string {
     return ASSIGNMENT_ROLE_LABELS[key];
   }
   const clean = role.trim();
-  return clean ? `Tipe Tidak Dikenal (${clean})` : 'Tipe Tidak Dikenal';
+  return clean || 'Penugasan';
 }

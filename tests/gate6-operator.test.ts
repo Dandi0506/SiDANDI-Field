@@ -240,15 +240,15 @@ describe('FE-2 — Operator Komputer Traditional Proposal & Resubmit', () => {
 
     assert.equal(
       resolveEffectiveTraditionalRoleLabel(makeIdentity({ isSupervisor: true })).sourceLabel,
-      'Supervisor Entry',
+      'Dicatat Supervisor',
     );
     assert.equal(
       resolveEffectiveTraditionalRoleLabel(makeIdentity({ isOfficeAdmin: true })).sourceLabel,
-      'Admin Reconciliation',
+      'Dicatat Admin',
     );
     assert.equal(
       resolveEffectiveTraditionalRoleLabel(makeIdentity()).sourceLabel,
-      'Proposal Operator Komputer',
+      'Usulan Operator',
     );
   });
 

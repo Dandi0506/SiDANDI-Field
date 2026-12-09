@@ -2,7 +2,7 @@ import { ApiClientError } from '../api/httpClient.ts';
 import { DeviceIdUnavailableError } from './deviceId.ts';
 
 export const HTTPS_REQUIRED_MESSAGE =
-  'Browser/perangkat ini tidak menyediakan generator acak aman (Web Crypto). Gunakan koneksi aman HTTPS agar identitas perangkat dapat dibuat.';
+  'Koneksi aman (HTTPS) diperlukan agar perangkat Anda dapat dikenali dengan aman. Pastikan alamat situs diawali https:// lalu coba lagi.';
 
 export function mapLoginErrorToMessage(err: unknown): string {
   if (err instanceof DeviceIdUnavailableError) {

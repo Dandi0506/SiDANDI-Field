@@ -1,4 +1,4 @@
-import type { PwaInstallStatus } from '@/types/pwa';
+import type { PwaInstallStatus } from '../types/pwa.ts';
 
 interface InstallPromptBannerProps {
   readonly installStatus: PwaInstallStatus;
@@ -12,9 +12,9 @@ export function InstallPromptBanner({
   if (installStatus !== 'available') return null;
 
   return (
-    <div className="banner banner--info" role="region" aria-label="Install PWA">
-      <span>Pasang SiDANDI Field di layar utama untuk akses cepat lapangan.</span>
-      <button type="button" className="btn btn--primary" onClick={onInstall}>
+    <div className="banner banner--info" role="region" aria-label="Pasang aplikasi">
+      <span>Pasang di layar utama HP agar lebih cepat dibuka.</span>
+      <button type="button" className="btn btn--primary btn--compact" onClick={onInstall}>
         Pasang
       </button>
     </div>

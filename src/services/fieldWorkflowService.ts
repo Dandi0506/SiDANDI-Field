@@ -71,19 +71,19 @@ export function resolveEffectiveTraditionalRoleLabel(
 ): { readonly sourceLabel: string; readonly outcomeLabel: string } {
   if (identity.isSupervisor) {
     return {
-      sourceLabel: 'Supervisor Entry',
-      outcomeLabel: 'Tercatat Otoritatif (recorded_by_authority)',
+      sourceLabel: 'Dicatat Supervisor',
+      outcomeLabel: 'Langsung tercatat resmi',
     };
   }
   if (identity.isOfficeAdmin) {
     return {
-      sourceLabel: 'Admin Reconciliation',
-      outcomeLabel: 'Tercatat Otoritatif (recorded_by_authority)',
+      sourceLabel: 'Dicatat Admin',
+      outcomeLabel: 'Langsung tercatat resmi',
     };
   }
   return {
-    sourceLabel: 'Proposal Operator Komputer',
-    outcomeLabel: 'Menunggu Review Supervisor (pending)',
+    sourceLabel: 'Usulan Operator',
+    outcomeLabel: 'Menunggu persetujuan Supervisor',
   };
 }
 
@@ -107,7 +107,7 @@ export function buildTraditionalAttendancePayload(
   const cleanTs = input.clientTimestamp.trim();
   if (!cleanClientEventId || !cleanAssignmentId || !cleanTs) {
     throw new ApiClientError(
-      'clientEventId, assignmentId, dan clientTimestamp wajib diisi.',
+      'Data pegawai, penugasan proyek, dan waktu kehadiran wajib diisi.',
       400,
       'VALIDATION_ERROR',
     );
@@ -146,11 +146,11 @@ function buildCorrectionOrResubmitPayload(
   const nextRef = input.sourceReference?.trim() ?? '';
 
   if (!attendanceId) {
-    throw new ApiClientError('attendanceId wajib diisi.', 400, 'VALIDATION_ERROR');
+    throw new ApiClientError('Pilih catatan kehadiran terlebih dahulu.', 400, 'VALIDATION_ERROR');
   }
   if (!Number.isInteger(input.expectedRevisionNo) || input.expectedRevisionNo < 1) {
     throw new ApiClientError(
-      'expectedRevisionNo tidak valid (wajib >= 1).',
+      'Versi data tidak valid. Muat ulang halaman lalu coba lagi.',
       400,
       'VALIDATION_ERROR',
     );
@@ -158,8 +158,8 @@ function buildCorrectionOrResubmitPayload(
   if (!reason) {
     throw new ApiClientError(
       mode === 'operator_resubmit'
-        ? 'Alasan perbaikan (reason) wajib diisi saat mengajukan ulang proposal.'
-        : 'Alasan koreksi (reason) wajib diisi.',
+        ? 'Alasan perbaikan wajib diisi sebelum mengirim ulang.'
+        : 'Alasan perbaikan wajib diisi.',
       400,
       'VALIDATION_ERROR',
     );
@@ -220,11 +220,11 @@ export function buildReviewAttendancePayload(
 ): Readonly<Record<string, unknown>> {
   const attendanceId = input.attendanceId.trim();
   if (!attendanceId) {
-    throw new ApiClientError('attendanceId wajib diisi.', 400, 'VALIDATION_ERROR');
+    throw new ApiClientError('Pilih catatan kehadiran yang akan diproses.', 400, 'VALIDATION_ERROR');
   }
   if (input.decision !== 'approved' && input.decision !== 'rejected') {
     throw new ApiClientError(
-      "decision harus bernilai 'approved' atau 'rejected'.",
+      'Pilih Setujui atau Tolak untuk memproses kehadiran.',
       400,
       'VALIDATION_ERROR',
     );
@@ -232,7 +232,7 @@ export function buildReviewAttendancePayload(
   const cleanReason = input.reason?.trim() ?? '';
   if (input.decision === 'rejected' && !cleanReason) {
     throw new ApiClientError(
-      'Alasan penolakan (reason) wajib diisi saat menolak absensi.',
+      'Alasan penolakan wajib diisi saat menolak kehadiran.',
       400,
       'VALIDATION_ERROR',
     );

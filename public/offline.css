@@ -11,47 +11,52 @@ body {
   place-items: center;
   padding: 1.5rem;
   font-family:
+    'Inter',
     system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
     sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #2B2D31;
+  background-image:
+    radial-gradient(860px 460px at 96% -8%, rgba(0, 226, 242, 0.055), transparent 62%),
+    radial-gradient(740px 480px at 4% 106%, rgba(210, 198, 180, 0.06), transparent 62%);
+  color: #F3EFE8;
 }
 
 .offline-card {
   width: 100%;
-  max-width: 26rem;
-  padding: 1.75rem;
-  border-radius: 1rem;
-  background-color: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 10px 25px -10px rgba(15, 23, 42, 0.12);
+  max-width: 24rem;
+  padding: 0.5rem 0;
+  border-radius: 0;
+  background-color: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 .offline-badge {
   display: inline-block;
   margin-bottom: 0.75rem;
-  padding: 0.25rem 0.625rem;
+  padding: 0.25rem 0.65rem;
   border-radius: 9999px;
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  color: #FBBF24;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 h1 {
   margin: 0 0 0.5rem;
-  font-size: 1.25rem;
+  font-size: 1.35rem;
   line-height: 1.3;
+  color: #F3EFE8;
 }
 
 p {
   margin: 0 0 1.25rem;
-  color: #475569;
+  color: #D2C6B4;
   font-size: 0.9375rem;
   line-height: 1.5;
 }
@@ -63,10 +68,14 @@ p {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.625rem 1rem;
-  border-radius: 0.625rem;
-  background-color: #0f172a;
-  color: #ffffff;
+  border-radius: 0.5rem;
+  background-color: #00E2F2;
+  color: #14171A;
   font-size: 0.9375rem;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
+}
+
+.offline-action:hover {
+  background-color: #24EEFC;
 }

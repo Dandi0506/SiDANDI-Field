@@ -75,13 +75,19 @@ export function App() {
 
   if (decision.action === 'loading' || decision.action === 'redirect') {
     return (
-      <main className="state-screen" aria-busy="true">
+      <main className="state-screen" aria-busy="true" aria-label="Memuat SiDANDI Field">
         <section className="card state-card" role="status">
-          <p className="card__eyebrow">SiDANDI Field</p>
-          <h1 className="auth-card__title">Memeriksa Sesi…</h1>
-          <p className="card__desc">
-            Menghubungkan status autentikasi perangkat dengan server SiDANDI.
-          </p>
+          <div className="auth-brand">
+            <img src="/field/icons/logo-mark.svg" alt="" className="auth-brand__logo" />
+            <div>
+              <p className="auth-brand__name">SiDANDI Field</p>
+              <p className="auth-brand__sub">Menyiapkan sesi Anda…</p>
+            </div>
+          </div>
+          <div className="skeleton-col" aria-hidden="true">
+            <div className="skeleton skeleton--title" />
+            <div className="skeleton skeleton--subtitle" />
+          </div>
         </section>
       </main>
     );
@@ -91,11 +97,10 @@ export function App() {
     return (
       <main className="state-screen">
         <section className="card state-card" role="alert">
-          <p className="card__eyebrow">Koneksi Bermasalah</p>
-          <h1 className="auth-card__title">Server Tidak Dapat Dijangkau</h1>
+          <h1 className="auth-card__title">Belum dapat terhubung</h1>
           <p className="card__desc">
             {authSnapshot.lastError ||
-              'Tidak dapat memverifikasi sesi saat ini. Sesi Anda tidak dihapus.'}
+              'Koneksi sedang terganggu. Sesi masuk Anda tetap aman tersimpan.'}
           </p>
           <button
             type="button"
@@ -126,24 +131,21 @@ export function App() {
       <main className="auth-layout">
         <section className="card auth-card" aria-labelledby="field-2fa-setup-heading" role="status">
           <div className="auth-card__header">
-            <p className="auth-card__eyebrow">Keamanan Akun (2FA)</p>
             <h1 id="field-2fa-setup-heading" className="auth-card__title">
-              Pengaturan 2FA Wajib Diaktifkan
+              Aktifkan Verifikasi 2 Langkah
             </h1>
             <p className="card__desc">
-              Kebijakan peran akun Anda mewajibkan verifikasi 2 langkah (2FA). Silakan aktifkan 2FA
-              melalui aplikasi SiDANDI Web (Profil → Keamanan 2FA) sebelum sesi berikutnya.
+              Demi keamanan akun, aktifkan Verifikasi 2 Langkah di portal SiDANDI (Profil &rarr;
+              Keamanan) sebelum sesi berikutnya.
             </p>
           </div>
-          <div className="card__footer">
-            <button
-              type="button"
-              className="btn btn--primary btn--block"
-              onClick={() => tokenStore.dismissRequires2faSetup()}
-            >
-              Lanjutkan ke Beranda
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block"
+            onClick={() => tokenStore.dismissRequires2faSetup()}
+          >
+            Lanjutkan
+          </button>
         </section>
       </main>
     );
@@ -175,6 +177,7 @@ export function App() {
         fieldContext={fieldContext}
         onSelectAssignment={handleSelectAssignment}
         onRefresh={handleRefreshContext}
+        onNavigate={handleNavigate}
       />
     );
   } else if (decision.route.id === 'team-entry') {

@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { BiometricEnrollmentCard } from '../components/BiometricEnrollmentCard.tsx';
-import { StatusBadge } from '../components/StatusBadge.tsx';
+import { IconLogout, IconMoon, IconSun } from '../components/FieldIcons.tsx';
+import { applyFieldTheme, readSavedTheme, type FieldTheme } from '../lib/theme.ts';
 import { type FieldLogoutResult, logoutField } from '../services/authService.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
+import { formatGlobalRoleLabel } from '../types/field.ts';
 import type { AuthBoundarySnapshot } from '../types/runtime.ts';
 
 export interface ProfilePageProps {
@@ -11,6 +13,13 @@ export interface ProfilePageProps {
   readonly isOnline?: boolean;
   readonly onLoggedOut: () => void;
   readonly performLogout?: () => Promise<FieldLogoutResult>;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'SF';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
 export function ProfilePage({
@@ -22,8 +31,26 @@ export function ProfilePage({
 }: ProfilePageProps) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [theme, setTheme] = useState<FieldTheme>(() => readSavedTheme());
 
   const identity = fieldContext.identity;
+  const displayName =
+    identity?.employeeName ||
+    identity?.namaLengkap?.trim() ||
+    authSnapshot.user?.namaLengkap?.trim() ||
+    identity?.username ||
+    authSnapshot.user?.username ||
+    '-';
+  const username = identity?.username ?? authSnapshot.user?.username ?? '-';
+  const subtitleParts = [
+    identity?.employeePosition?.trim() || null,
+    formatGlobalRoleLabel(identity?.role ?? authSnapshot.user?.role ?? ''),
+  ].filter(Boolean);
+
+  function handleSelectTheme(next: FieldTheme): void {
+    setTheme(next);
+    applyFieldTheme(next);
+  }
 
   async function handleLogout(): Promise<void> {
     if (loggingOut) return;
@@ -33,7 +60,7 @@ export function ProfilePage({
       const result = await performLogout();
       if (result.networkFailed) {
         setNotice(
-          'Sesi lokal telah dibersihkan, namun server tidak dapat dijangkau saat keluar.',
+          'Anda telah keluar dari perangkat ini. Koneksi ke server tidak tersedia saat keluar.',
         );
       }
       onLoggedOut();
@@ -46,111 +73,99 @@ export function ProfilePage({
     <div className="page-stack">
       <section className="card" aria-labelledby="profile-heading">
         <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Identitas Kanonik (/api/v1/field/me)</p>
-            <h2 id="profile-heading" className="card__title">
-              Profil Akun & Pegawai
-            </h2>
+          <div className="hero-greeting">
+            <div className="profile-avatar" aria-hidden="true">
+              {getInitials(displayName)}
+            </div>
+            <div className="hero-greeting__meta">
+              <h2 id="profile-heading" className="hero-greeting__name">
+                {displayName}
+              </h2>
+              <p className="hero-greeting__sub">
+                {subtitleParts.join(' · ')}
+              </p>
+            </div>
           </div>
-          <StatusBadge
-            label={
-              identity
-                ? identity.employeeId !== null
-                  ? 'Terpetakan'
-                  : 'Belum Terpetakan'
-                : authSnapshot.storageMode
-            }
-            tone={
-              identity
-                ? identity.employeeId !== null
-                  ? 'ok'
-                  : 'warn'
-                : 'info'
-            }
-          />
+          <span className="inline-status">
+            <span
+              className={
+                identity && identity.employeeId === null
+                  ? 'status-dot status-dot--warn'
+                  : 'status-dot status-dot--ok'
+              }
+              aria-hidden="true"
+            />
+            {identity
+              ? identity.employeeId !== null
+                ? 'Aktif'
+                : 'Belum Terhubung'
+              : 'Aktif'}
+          </span>
         </div>
 
         <ul className="kv-list">
           <li className="kv-row">
-            <span className="kv-row__label">Nama Akun</span>
-            <span className="kv-row__value">
-              {identity?.namaLengkap?.trim() || authSnapshot.user?.namaLengkap?.trim() || '-'}
-            </span>
-          </li>
-          <li className="kv-row">
             <span className="kv-row__label">Username</span>
-            <span className="kv-row__value mono">
-              {identity?.username ?? authSnapshot.user?.username ?? '-'}
-            </span>
+            <span className="kv-row__value mono">{username}</span>
           </li>
+          {identity && identity.memberships.length > 0
+            ? identity.memberships.map((m) => (
+                <li key={m.companyId} className="kv-row">
+                  <span className="kv-row__label">{m.name}</span>
+                  <span className="kv-row__value">
+                    {formatGlobalRoleLabel(m.effectiveRole)}
+                  </span>
+                </li>
+              ))
+            : null}
           <li className="kv-row">
-            <span className="kv-row__label">Peran Global Akun</span>
-            <span className="kv-row__value mono">
-              {identity?.role ?? authSnapshot.user?.role ?? '-'}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Nama Pegawai</span>
-            <span className="kv-row__value">
-              {identity?.employeeId !== null && identity?.employeeId !== undefined
-                ? `${identity.employeeName ?? '-'} (#${identity.employeeId})`
-                : 'Belum terpetakan'}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Jabatan HR (Deskriptif)</span>
-            <span className="kv-row__value">{identity?.employeePosition ?? '-'}</span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Penyimpanan Token</span>
-            <span className="kv-row__value mono">{authSnapshot.storageMode}</span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Masa Berlaku Token Akses</span>
-            <span className="kv-row__value mono">
-              {authSnapshot.accessExpiresAt ?? '-'}
-            </span>
+            <span className="kv-row__label">Tampilan</span>
+            <div className="compact-segmented" role="group" aria-label="Tampilan aplikasi">
+              <button
+                type="button"
+                className={`compact-segmented__btn ${theme === 'dark' ? 'compact-segmented__btn--active' : ''}`}
+                aria-pressed={theme === 'dark'}
+                onClick={() => handleSelectTheme('dark')}
+              >
+                <IconMoon size={14} />
+                Gelap
+              </button>
+              <button
+                type="button"
+                className={`compact-segmented__btn ${theme === 'light' ? 'compact-segmented__btn--active' : ''}`}
+                aria-pressed={theme === 'light'}
+                onClick={() => handleSelectTheme('light')}
+              >
+                <IconSun size={14} />
+                Terang
+              </button>
+            </div>
           </li>
         </ul>
-
-        {identity && identity.memberships.length > 0 ? (
-          <div className="membership-section">
-            <h3 className="membership-section__title">Keanggotaan Perusahaan</h3>
-            <ul className="kv-list">
-              {identity.memberships.map((m) => (
-                <li key={m.companyId} className="kv-row">
-                  <span className="kv-row__label">
-                    {m.name} ({m.code})
-                  </span>
-                  <span className="kv-row__value mono">{m.effectiveRole}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {notice ? (
-          <div className="banner banner--warn" role="status">
-            {notice}
-          </div>
-        ) : null}
-
-        <div className="card__footer">
-          <button
-            type="button"
-            className="btn btn--danger btn--block"
-            disabled={loggingOut}
-            onClick={() => void handleLogout()}
-          >
-            {loggingOut ? 'Mengakhiri Sesi…' : 'Keluar dari SiDANDI Field'}
-          </button>
-        </div>
       </section>
 
       <BiometricEnrollmentCard
         isOnline={isOnline}
         hasEmployee={Boolean(identity && identity.employeeId !== null)}
       />
+
+      <section className="card">
+        {notice ? (
+          <div className="banner banner--warn attendance__spacer" role="status">
+            {notice}
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          className="btn btn--danger btn--block"
+          disabled={loggingOut}
+          onClick={() => void handleLogout()}
+        >
+          <IconLogout size={16} />
+          {loggingOut ? 'Keluar…' : 'Keluar dari Akun'}
+        </button>
+      </section>
     </div>
   );
 }

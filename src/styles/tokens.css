@@ -1,24 +1,64 @@
+/* =====================================================================
+   SiDANDI Field — Design Tokens (Selaras dengan SiDANDI Main)
+   Palet 60-30-10: 60% #2B2D31 · 30% #D2C6B4 · 10% #00E2F2
+   ===================================================================== */
+
 :root {
-  --color-bg: #f8fafc;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f1f5f9;
-  --color-border: #e2e8f0;
-  --color-text: #0f172a;
-  --color-text-muted: #475569;
-  --color-brand: #0f172a;
-  --color-brand-accent: #0284c7;
-  --color-ok-bg: #dcfce7;
-  --color-ok-text: #166534;
-  --color-warn-bg: #fef3c7;
-  --color-warn-text: #92400e;
-  --color-err-bg: #fee2e2;
-  --color-err-text: #991b1b;
-  --color-info-bg: #e0f2fe;
-  --color-info-text: #075985;
+  /* Kanvas Utama Charcoal Slate (#2B2D31) & lapisan tonal */
+  --color-bg: #2B2D31;
+  --color-surface: #24262A;
+  --color-surface-2: #33363C;
+  --color-surface-muted: #26282C;
+  --color-side: #232529;
+
+  /* Sandstone Klasik (#D2C6B4) untuk tipografi hangat, label & pemisah */
+  --color-sand: #D2C6B4;
+  --color-text: #F3EFE8;
+  --color-text-muted: #D2C6B4;
+  --color-text-subtle: rgba(210, 198, 180, 0.72);
+  --color-border: rgba(210, 198, 180, 0.14);
+  --color-border-strong: rgba(210, 198, 180, 0.28);
+  --color-input-line: rgba(210, 198, 180, 0.34);
+  --color-hover: rgba(210, 198, 180, 0.075);
+
+  /* Electric Cyan (#00E2F2) untuk aksi utama & fokus */
+  --color-brand: #232529;
+  --color-brand-accent: #00E2F2;
+  --color-brand-accent-hover: #24EEFC;
+  --color-brand-accent-ink: #14171A;
+  --color-brand-accent-soft: rgba(0, 226, 242, 0.11);
+  --color-brand-accent-bd: rgba(0, 226, 242, 0.34);
+  --color-glow: rgba(0, 226, 242, 0.22);
+
+  /* Semantik status kontras tinggi selaras SiDANDI Main */
+  --color-ok-bg: rgba(34, 197, 94, 0.16);
+  --color-ok-bd: rgba(74, 222, 128, 0.42);
+  --color-ok-text: #4ADE80;
+
+  --color-warn-bg: rgba(245, 158, 11, 0.14);
+  --color-warn-bd: rgba(251, 191, 36, 0.36);
+  --color-warn-text: #FBBF24;
+
+  --color-err-bg: rgba(239, 68, 68, 0.16);
+  --color-err-bd: rgba(248, 113, 113, 0.38);
+  --color-err-text: #F87171;
+  --color-err-solid: #DC2626;
+  --color-err-solid-hover: #B91C1C;
+
+  --color-info-bg: rgba(0, 226, 242, 0.11);
+  --color-info-bd: rgba(0, 226, 242, 0.30);
+  --color-info-text: #00E2F2;
+
+  /* Elevasi & ambient wash */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --elev-2: 0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --mica-wash:
+    radial-gradient(860px 460px at 96% -8%, rgba(0, 226, 242, 0.055), transparent 62%),
+    radial-gradient(740px 480px at 4% 106%, rgba(210, 198, 180, 0.06), transparent 62%);
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
-  --radius-lg: 1rem;
+  --radius-lg: 0.875rem;
   --radius-pill: 9999px;
 
   --space-1: 0.25rem;
@@ -29,7 +69,56 @@
   --space-6: 1.5rem;
 
   --font-sans:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: 'Cascadia Code', Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Mode Terang selaras SiDANDI Main (:root[data-theme="light"]) */
+:root[data-theme='light'] {
+  --color-bg: #F4EFE7;
+  --color-surface: #FAF7F2;
+  --color-surface-2: #EAE2D6;
+  --color-surface-muted: #EFE8DD;
+  --color-side: #ECE5DA;
+
+  --color-text: #2B2D31;
+  --color-text-muted: #686259;
+  --color-text-subtle: rgba(43, 45, 49, 0.62);
+  --color-border: rgba(43, 45, 49, 0.12);
+  --color-border-strong: rgba(43, 45, 49, 0.24);
+  --color-input-line: rgba(43, 45, 49, 0.30);
+  --color-hover: rgba(43, 45, 49, 0.05);
+
+  --color-brand: #ECE5DA;
+  --color-brand-accent: #0097A7;
+  --color-brand-accent-hover: #00838F;
+  --color-brand-accent-ink: #FFFFFF;
+  --color-brand-accent-soft: rgba(0, 151, 167, 0.10);
+  --color-brand-accent-bd: rgba(0, 151, 167, 0.32);
+  --color-glow: rgba(0, 151, 167, 0.20);
+
+  --color-ok-bg: #ECFDF3;
+  --color-ok-bd: #A7F3D0;
+  --color-ok-text: #0E7A3E;
+
+  --color-warn-bg: #FFFBEB;
+  --color-warn-bd: #FDE68A;
+  --color-warn-text: #A15C07;
+
+  --color-err-bg: #FEF2F2;
+  --color-err-bd: #FECACA;
+  --color-err-text: #C42B1C;
+  --color-err-solid: #DC2626;
+  --color-err-solid-hover: #B91C1C;
+
+  --color-info-bg: rgba(0, 151, 167, 0.10);
+  --color-info-bd: rgba(0, 151, 167, 0.28);
+  --color-info-text: #007B88;
+
+  --elev-1: 0 1px 2px rgba(43, 45, 49, 0.06);
+  --elev-2: 0 12px 28px rgba(43, 45, 49, 0.14), 0 2px 6px rgba(43, 45, 49, 0.06);
+  --mica-wash:
+    radial-gradient(840px 460px at 96% -8%, rgba(0, 226, 242, 0.08), transparent 60%),
+    radial-gradient(720px 460px at 6% 106%, rgba(210, 198, 180, 0.28), transparent 62%);
 }

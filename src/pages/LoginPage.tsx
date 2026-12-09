@@ -22,6 +22,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(false);
   const [challenge, setChallenge] = useState<FieldLogin2faRequiredResult | null>(null);
@@ -74,7 +75,6 @@ export function LoginPage({
         saveTrustedDeviceToken(cleanUser, result.deviceToken);
       }
 
-      // Clear sensitive inputs immediately after successful login
       setPassword('');
       setTotpCode('');
       setChallenge(null);
@@ -109,24 +109,21 @@ export function LoginPage({
       <main className="auth-layout">
         <section className="card auth-card" aria-labelledby="field-2fa-setup-heading">
           <div className="auth-card__header">
-            <p className="auth-card__eyebrow">Keamanan Akun (2FA)</p>
             <h1 id="field-2fa-setup-heading" className="auth-card__title">
-              Pengaturan 2FA Wajib Diaktifkan
+              Aktifkan Verifikasi 2 Langkah
             </h1>
             <p className="card__desc">
-              Kebijakan peran akun Anda mewajibkan verifikasi 2 langkah (2FA). Silakan aktifkan 2FA
-              melalui aplikasi SiDANDI Web (Profil → Keamanan 2FA) sebelum sesi berikutnya.
+              Demi keamanan akun, aktifkan Verifikasi 2 Langkah di portal SiDANDI (Profil &rarr;
+              Keamanan) sebelum sesi berikutnya.
             </p>
           </div>
-          <div className="card__footer">
-            <button
-              type="button"
-              className="btn btn--primary btn--block"
-              onClick={onAuthenticated}
-            >
-              Lanjutkan ke Beranda
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block"
+            onClick={onAuthenticated}
+          >
+            Lanjutkan
+          </button>
         </section>
       </main>
     );
@@ -135,21 +132,28 @@ export function LoginPage({
   return (
     <main className="auth-layout">
       <section className="card auth-card" aria-labelledby="field-login-heading">
+        <div className="auth-brand">
+          <img src="/field/icons/logo-mark.svg" alt="Logo SiDANDI" className="auth-brand__logo" />
+          <div>
+            <p className="auth-brand__name">SiDANDI Field</p>
+            <p className="auth-brand__sub">NKP &amp; PHL</p>
+          </div>
+        </div>
+
         <div className="auth-card__header">
-          <p className="auth-card__eyebrow">SiDANDI Field</p>
           <h1 id="field-login-heading" className="auth-card__title">
-            {is2faStep ? 'Verifikasi 2 Langkah (2FA)' : 'Masuk Personel Lapangan'}
+            {is2faStep ? 'Verifikasi Keamanan' : 'Masuk'}
           </h1>
           <p className="card__desc">
             {is2faStep
               ? challenge.message
-              : 'Gunakan akun SiDANDI Anda untuk mengakses operasional lapangan.'}
+              : 'Gunakan akun SiDANDI yang diberikan admin Anda.'}
           </p>
         </div>
 
         {!isOnline ? (
           <div className="banner banner--warn" role="status">
-            Perangkat sedang offline. Koneksi internet diperlukan untuk masuk.
+            Koneksi internet diperlukan untuk masuk.
           </div>
         ) : null}
 
@@ -184,13 +188,22 @@ export function LoginPage({
               </div>
 
               <div className="form-field">
-                <label className="form-label" htmlFor="field-password">
-                  Password
-                </label>
+                <div className="form-field__head">
+                  <label className="form-label" htmlFor="field-password">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword ? 'Sembunyikan' : 'Tampilkan'}
+                  </button>
+                </div>
                 <input
                   id="field-password"
                   name="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   className="form-input"
                   autoComplete="current-password"
                   required
@@ -206,7 +219,7 @@ export function LoginPage({
                 className="btn btn--primary btn--block"
                 disabled={submitting}
               >
-                {submitting ? 'Memproses…' : 'Masuk'}
+                {submitting ? 'Memeriksa akun…' : 'Masuk'}
               </button>
             </>
           ) : (

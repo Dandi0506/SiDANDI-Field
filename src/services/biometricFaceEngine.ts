@@ -102,14 +102,14 @@ export async function verifyAndExtractFaceFromVideo(
   const detectFrame = () =>
     faceapi.detectAllFaces(video, options).withFaceLandmarks(true).withFaceDescriptors();
 
-  onProgress?.('Mendeteksi posisi wajah…');
+  onProgress?.('Mencari posisi wajah…');
   const firstDetections = await detectFrame();
   const base = firstDetections[0];
   if (!base) {
-    throw new Error('Wajah tidak terdeteksi. Posisikan wajah tepat di tengah bingkai dengan cahaya cukup.');
+    throw new Error('Wajah belum terlihat jelas. Posisikan wajah di tengah bingkai dengan cahaya cukup.');
   }
   if (firstDetections.length > 1) {
-    throw new Error('Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda di depan kamera.');
+    throw new Error('Terlihat lebih dari satu wajah. Pastikan hanya wajah Anda di depan kamera.');
   }
   if (base.detection.box.width < MIN_FACE_WIDTH_PX) {
     throw new Error('Wajah terlalu jauh dari kamera. Dekatkan ponsel sekitar 30–50 cm.');
@@ -120,7 +120,7 @@ export async function verifyAndExtractFaceFromVideo(
   const baseEar = (getEyeAspectRatio(baseLeftEye) + getEyeAspectRatio(baseRightEye)) / 2;
   const baseNose = getNoseTip(base.landmarks.positions);
 
-  onProgress?.('Pemeriksaan keaktifan: kedipkan mata atau gerakkan kepala sedikit…');
+  onProgress?.('Kedipkan mata atau gerakkan kepala sedikit…');
 
   let livenessDetected = false;
   let finalDescriptor: number[] = Array.from(base.descriptor, (v) => Number(v));
@@ -152,11 +152,11 @@ export async function verifyAndExtractFaceFromVideo(
 
   if (!livenessDetected) {
     throw new Error(
-      'Pemeriksaan keaktifan (liveness) belum terdeteksi. Kedipkan mata atau sedikit gelengkan kepala lalu coba lagi.',
+      'Gerakan wajah belum terbaca. Silakan kedipkan mata atau gelengkan kepala sedikit lalu coba lagi.',
     );
   }
 
-  onProgress?.('Wajah terkonfirmasi aktif. Mengamankan data biometrik…');
+  onProgress?.('Wajah terdeteksi. Menyelesaikan verifikasi…');
   const photoDataUrl = captureSnapshotDataUrl(video);
   return {
     descriptor: finalDescriptor,

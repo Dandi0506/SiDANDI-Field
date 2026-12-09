@@ -235,16 +235,10 @@ describe('Phase 3 Gate 4 — Assignment Service & Role Labels', () => {
     assert.equal(formatFieldRoleLabel('supervisor_engineer'), 'Supervisor Engineer');
     assert.equal(formatFieldRoleLabel('operator_komputer'), 'Operator Komputer');
     assert.equal(formatFieldRoleLabel('tenaga_ahli'), 'Tenaga Ahli');
-    assert.equal(
-      formatFieldRoleLabel('future_custom_role'),
-      'Peran Tidak Dikenal (future_custom_role)',
-    );
-    assert.equal(formatAssignmentRoleLabel('primary'), 'Utama (Primary)');
-    assert.equal(formatAssignmentRoleLabel('replacement'), 'Pengganti (Replacement)');
-    assert.equal(
-      formatAssignmentRoleLabel('custom_type'),
-      'Tipe Tidak Dikenal (custom_type)',
-    );
+    assert.equal(formatFieldRoleLabel('future_custom_role'), 'future_custom_role');
+    assert.equal(formatAssignmentRoleLabel('primary'), 'Utama');
+    assert.equal(formatAssignmentRoleLabel('replacement'), 'Pengganti');
+    assert.equal(formatAssignmentRoleLabel('custom_type'), 'custom_type');
 
     // Zero assignments
     globalThis.fetch = (async () => jsonResponse({ ok: true, items: [] })) as typeof fetch;

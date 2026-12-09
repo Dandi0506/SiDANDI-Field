@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
+import { formatReadableDateId } from '../domain/attendanceState.ts';
 import { verifyAndExtractFaceFromVideo } from '../services/biometricFaceEngine.ts';
 import {
   enrollBiometricFace,
@@ -7,7 +8,7 @@ import {
   resetBiometricFace,
 } from '../services/biometricService.ts';
 import type { BiometricStatusSnapshot } from '../types/attendance.ts';
-import { StatusBadge } from './StatusBadge.tsx';
+import { IconFaceScan } from './FieldIcons.tsx';
 
 export interface BiometricEnrollmentCardProps {
   readonly isOnline: boolean;
@@ -73,7 +74,7 @@ export function BiometricEnrollmentCard({
       setStatusError(
         err instanceof ApiClientError
           ? err.message
-          : 'Gagal memuat status pendaftaran wajah.',
+          : 'Gagal memuat status verifikasi wajah.',
       );
     } finally {
       setLoadingStatus(false);
@@ -99,7 +100,7 @@ export function BiometricEnrollmentCard({
     setActionError(null);
     setActionSuccess(null);
     if (!consentChecked && !status?.enrolled) {
-      setActionError('Centang persetujuan pendaftaran wajah terlebih dahulu.');
+      setActionError('Centang kotak persetujuan terlebih dahulu.');
       return;
     }
     if (
@@ -107,7 +108,7 @@ export function BiometricEnrollmentCard({
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
-      setActionError('Browser atau perangkat ini tidak mendukung akses kamera.');
+      setActionError('Perangkat ini tidak mendukung akses kamera dari browser.');
       return;
     }
     try {
@@ -119,7 +120,7 @@ export function BiometricEnrollmentCard({
       setCameraActive(true);
     } catch {
       setActionError(
-        'Izin kamera ditolak atau tidak tersedia. Aktifkan izin kamera browser untuk mendaftarkan wajah.',
+        'Izin kamera belum aktif. Izinkan akses kamera pada browser untuk mendaftarkan wajah.',
       );
     }
   };
@@ -129,17 +130,17 @@ export function BiometricEnrollmentCard({
     setScanning(true);
     setActionError(null);
     setActionSuccess(null);
-    setProgressMsg('Mempersiapkan pemindaian wajah…');
+    setProgressMsg('Menyiapkan pemindaian wajah…');
     try {
       const captured = await verifyAndExtractFaceFromVideo(videoRef.current, setProgressMsg);
-      setProgressMsg('Menyimpan template wajah ke server…');
+      setProgressMsg('Menyimpan pola wajah dengan aman…');
       await enrollBiometricFace({
         descriptor: captured.descriptor,
         livenessPassed: captured.livenessPassed,
         consentAccepted: true,
       });
       stopCamera();
-      setActionSuccess('Wajah berhasil didaftarkan! Anda kini dapat absen dengan Verifikasi Wajah.');
+      setActionSuccess('Wajah terdaftar! Anda sekarang bisa absen dengan pindai wajah.');
       await reloadStatus();
     } catch (err) {
       setActionError(
@@ -160,7 +161,7 @@ export function BiometricEnrollmentCard({
       await resetBiometricFace();
       stopCamera();
       setConsentChecked(false);
-      setActionSuccess('Data wajah terdaftar telah dihapus. Anda dapat mendaftarkan ulang kapan saja.');
+      setActionSuccess('Data wajah dihapus. Anda bisa mendaftarkan ulang kapan saja.');
       await reloadStatus();
     } catch (err) {
       setActionError(
@@ -177,56 +178,39 @@ export function BiometricEnrollmentCard({
 
   return (
     <section className="card" aria-labelledby="biometric-enroll-heading">
-      <div className="card__head-row">
-        <div>
-          <p className="card__eyebrow">Verifikasi Wajah Biometrik</p>
-          <h2 id="biometric-enroll-heading" className="card__title">
-            Data Wajah Absensi
-          </h2>
-        </div>
-        <StatusBadge
-          label={
-            loadingStatus
-              ? 'Memeriksa…'
-              : status?.enrolled
-                ? 'Terdaftar'
-                : 'Belum Terdaftar'
-          }
-          tone={status?.enrolled ? 'ok' : 'warn'}
-        />
+      <div className="section-head">
+        <h2 id="biometric-enroll-heading" className="card__title">
+          Verifikasi Wajah
+        </h2>
+        <span className="inline-status">
+          <span
+            className={status?.enrolled ? 'status-dot status-dot--ok' : 'status-dot status-dot--warn'}
+            aria-hidden="true"
+          />
+          {loadingStatus
+            ? 'Memeriksa…'
+            : status?.enrolled
+              ? `Terdaftar (${status.enrolledAt ? formatReadableDateId(status.enrolledAt.slice(0, 10)) : 'Aktif'})`
+              : 'Belum terdaftar'}
+        </span>
       </div>
 
       <p className="card__desc">
         {status?.enrolled
-          ? 'Wajah Anda aktif digunakan untuk verifikasi otomatis saat Check-In dan Check-Out di halaman Absen.'
-          : 'Daftarkan wajah Anda sekali menggunakan kamera depan agar absensi dapat diverifikasi secara biometrik.'}
+          ? 'Digunakan untuk verifikasi otomatis saat Absen Masuk maupun Absen Pulang.'
+          : 'Daftarkan wajah sekali agar Anda bisa absen lebih cepat tanpa unggah selfie manual.'}
       </p>
 
-      {status?.enrolled ? (
-        <ul className="kv-list">
-          <li className="kv-row">
-            <span className="kv-row__label">Waktu Pendaftaran</span>
-            <span className="kv-row__value mono">
-              {status.enrolledAt ? status.enrolledAt.slice(0, 10) : '-'}
-            </span>
-          </li>
-          <li className="kv-row">
-            <span className="kv-row__label">Model Pengenal</span>
-            <span className="kv-row__value mono">{status.modelVersion}</span>
-          </li>
-        </ul>
-      ) : null}
-
       {statusError ? (
-        <div className="banner banner--warn" role="alert">
+        <div className="banner banner--warn attendance__spacer" role="alert">
           <span>{statusError}</span>
         </div>
       ) : null}
 
       {!isOnline ? (
-        <div className="banner banner--info" role="status">
-          <span>Pendaftaran atau perubahan data wajah memerlukan koneksi internet (online).</span>
-        </div>
+        <p className="card__eyebrow">
+          Pendaftaran wajah hanya dapat dilakukan saat terhubung ke internet.
+        </p>
       ) : (
         <div className="biometric-panel">
           {!cameraActive && !status?.enrolled ? (
@@ -237,8 +221,8 @@ export function BiometricEnrollmentCard({
                 onChange={(e) => setConsentChecked(e.target.checked)}
               />
               <span>
-                Saya menyetujui penyimpanan representasi matematis wajah (128 angka) di server
-                SiDANDI untuk keperluan verifikasi absensi.
+                Saya menyetujui penyimpanan pola wajah secara aman di SiDANDI untuk keperluan
+                verifikasi kehadiran.
               </span>
             </label>
           ) : null}
@@ -261,7 +245,7 @@ export function BiometricEnrollmentCard({
                 </div>
               ) : (
                 <p className="attendance__hint">
-                  Posisikan wajah di dalam bingkai oval, lalu tekan tombol pindai dan kedipkan mata atau toleh perlahan.
+                  Posisikan wajah di dalam bingkai, tekan Pindai, lalu kedipkan mata atau toleh sedikit.
                 </p>
               )}
               <div className="action-grid">
@@ -271,7 +255,7 @@ export function BiometricEnrollmentCard({
                   disabled={scanning}
                   onClick={() => void handleScanAndEnroll()}
                 >
-                  {scanning ? 'Memindai…' : 'Scan & Daftarkan Wajah'}
+                  {scanning ? 'Memindai…' : 'Pindai & Simpan'}
                 </button>
                 <button
                   type="button"
@@ -283,27 +267,40 @@ export function BiometricEnrollmentCard({
                 </button>
               </div>
             </div>
-          ) : (
-            <div className={status?.enrolled ? 'action-grid' : 'card__footer'}>
+          ) : status?.enrolled ? (
+            <div className="action-grid">
               <button
                 type="button"
-                className="btn btn--primary btn--block"
+                className="btn btn--secondary"
                 disabled={scanning}
                 onClick={() => void handleOpenCamera()}
               >
-                {status?.enrolled ? 'Perbarui Data Wajah' : 'Daftarkan Wajah Sekarang'}
+                Perbarui Wajah
               </button>
-              {status?.enrolled ? (
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--block"
-                  disabled={scanning}
-                  onClick={() => void handleResetEnrollment()}
-                >
-                  Reset Wajah
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="btn btn--secondary"
+                disabled={scanning}
+                onClick={() => void handleResetEnrollment()}
+              >
+                Hapus Wajah
+              </button>
             </div>
+          ) : (
+            <button
+              type="button"
+              className="camera-stage"
+              disabled={scanning}
+              onClick={() => void handleOpenCamera()}
+            >
+              <span className="camera-stage__icon">
+                <IconFaceScan size={26} />
+              </span>
+              <span className="camera-stage__title">Daftarkan Wajah Sekarang</span>
+              <span className="camera-stage__hint">
+                Centang persetujuan di atas lalu ketuk untuk membuka kamera
+              </span>
+            </button>
           )}
 
           {actionError ? (
@@ -312,7 +309,7 @@ export function BiometricEnrollmentCard({
             </div>
           ) : null}
           {actionSuccess ? (
-            <div className="banner banner--info" role="status">
+            <div className="banner banner--ok" role="status">
               <span>{actionSuccess}</span>
             </div>
           ) : null}

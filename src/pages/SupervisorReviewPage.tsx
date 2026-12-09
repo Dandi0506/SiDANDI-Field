@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { canAccessSupervisorReview } from '../app/navItems.ts';
 import { FIELD_ROUTES } from '../app/router.ts';
+import { TeamListSkeleton } from '../components/FieldSkeletons.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { SupervisorCorrectionCard } from '../components/SupervisorCorrectionCard.tsx';
 import { SupervisorReviewCard } from '../components/SupervisorReviewCard.tsx';
@@ -144,7 +145,7 @@ export function SupervisorReviewPage({
         applyFetchedData(asnRes, pendingRes, authorityRes);
       } catch (err) {
         setLoadError(
-          mapThrownError(err, 'Gagal memuat antrean review dan koreksi absensi tim.'),
+          mapThrownError(err, 'Gagal memuat daftar persetujuan tim.'),
         );
       } finally {
         setLoading(false);
@@ -175,7 +176,7 @@ export function SupervisorReviewPage({
       .catch((err: unknown) => {
         if (!active) return;
         setLoadError(
-          mapThrownError(err, 'Gagal memuat antrean review dan koreksi absensi tim.'),
+          mapThrownError(err, 'Gagal memuat daftar persetujuan tim.'),
         );
       })
       .finally(() => {
@@ -190,12 +191,8 @@ export function SupervisorReviewPage({
   if (phase === 'idle' || phase === 'loading') {
     return (
       <div className="page-stack">
-        <section className="card" aria-busy="true" role="status">
-          <p className="card__eyebrow">Supervisor Proyek</p>
-          <h2 className="card__title">Memuat Identitas Supervisor…</h2>
-          <p className="card__desc">
-            Memeriksa otorisasi review & cakupan proyek Anda.
-          </p>
+        <section className="card" aria-busy="true" aria-label="Memuat daftar persetujuan">
+          <TeamListSkeleton count={2} />
         </section>
       </div>
     );
@@ -205,21 +202,17 @@ export function SupervisorReviewPage({
     return (
       <div className="page-stack">
         <section className="card" role="alert">
-          <p className="card__eyebrow">Akses Dibatasi</p>
-          <h2 className="card__title">Halaman Review Tim Khusus Supervisor Proyek</h2>
+          <h2 className="card__title">Halaman Khusus Supervisor Proyek</h2>
           <p className="card__desc">
-            Sesuai kebijakan OOD-3.2-1 Opsi A, hanya Supervisor proyek terkait yang berwenang
-            mereview absensi offline pekerja dan proposal Operator Komputer.
+            Menu ini khusus bagi Supervisor proyek untuk memeriksa kehadiran anggota tim.
           </p>
-          <div className="card__footer">
-            <button
-              type="button"
-              className="btn btn--primary btn--block review-btn"
-              onClick={() => onNavigate(FIELD_ROUTES.home)}
-            >
-              Kembali ke Beranda
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block review-btn"
+            onClick={() => onNavigate(FIELD_ROUTES.home)}
+          >
+            Kembali ke Beranda
+          </button>
         </section>
       </div>
     );
@@ -251,7 +244,7 @@ export function SupervisorReviewPage({
   ) => {
     if (!isOnline || busyReviewId !== null) return;
     const target = pendingRecords.find((r) => r.id === attendanceId);
-    const empName = target?.employee_name ?? `Pegawai #${target?.employee_id ?? ''}`;
+    const empName = target?.employee_name ?? 'Pegawai';
 
     setBusyReviewId(attendanceId);
     setReviewSuccess(null);
@@ -269,12 +262,12 @@ export function SupervisorReviewPage({
       });
       setReviewSuccess(
         decision === 'approved'
-          ? `Absensi ${empName} berhasil disetujui.`
-          : `Absensi ${empName} berhasil ditolak dengan alasan tercatat.`,
+          ? `Kehadiran ${empName} disetujui.`
+          : `Kehadiran ${empName} ditolak.`,
       );
       await refreshAll();
     } catch (err) {
-      const ux = mapThrownError(err, 'Gagal mengirim keputusan review absensi.');
+      const ux = mapThrownError(err, 'Gagal menyimpan keputusan.');
       setReviewErrors((prev) => ({ ...prev, [attendanceId]: ux }));
     } finally {
       setBusyReviewId(null);
@@ -290,7 +283,7 @@ export function SupervisorReviewPage({
   }): Promise<boolean> => {
     if (!isOnline || busyCorrectionId !== null) return false;
     const target = authorityRecords.find((r) => r.id === input.attendanceId);
-    const empName = target?.employee_name ?? `Pegawai #${target?.employee_id ?? ''}`;
+    const empName = target?.employee_name ?? 'Pegawai';
 
     setBusyCorrectionId(input.attendanceId);
     setCorrectionSuccess(null);
@@ -301,15 +294,12 @@ export function SupervisorReviewPage({
     });
 
     try {
-      const res = await submitDataCorrection(input);
-      const nextRev = res.record?.revision_no ?? input.expectedRevisionNo + 1;
-      setCorrectionSuccess(
-        `Koreksi catatan otoritatif ${empName} berhasil disimpan (Rev ${nextRev}).`,
-      );
+      await submitDataCorrection(input);
+      setCorrectionSuccess(`Perubahan catatan ${empName} tersimpan.`);
       await refreshAll();
       return true;
     } catch (err) {
-      const ux = mapThrownError(err, 'Gagal menyimpan koreksi catatan otoritatif.');
+      const ux = mapThrownError(err, 'Gagal menyimpan perbaikan.');
       setCorrectionErrors((prev) => ({ ...prev, [input.attendanceId]: ux }));
       return false;
     } finally {
@@ -323,100 +313,26 @@ export function SupervisorReviewPage({
     <div className="page-stack">
       {!isOnline ? (
         <section className="banner banner--warn" role="alert">
-          <div>
-            <strong>Mode Offline:</strong> Keputusan review dan koreksi catatan otoritatif
-            memerlukan koneksi server aktif. Antrean pribadi Anda tetap aman di halaman Beranda.
-          </div>
+          <span>Persetujuan dan perbaikan data tim memerlukan koneksi internet aktif.</span>
           <button
             type="button"
-            className="btn btn--secondary review-btn"
+            className="btn btn--secondary btn--compact"
             onClick={() => onNavigate(FIELD_ROUTES.home)}
           >
-            Buka Beranda
+            Beranda
           </button>
         </section>
       ) : null}
 
       <section className="card" aria-labelledby="supervisor-review-header">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Supervisor Proyek</p>
-            <h1 id="supervisor-review-header" className="card__title">
-              Review &amp; Koreksi Absensi Tim
-            </h1>
-          </div>
-          <StatusBadge
-            label={`${pendingRecords.length} Pending`}
-            tone={pendingRecords.length > 0 ? 'warn' : 'ok'}
-          />
-        </div>
-
-        <p className="card__desc">
-          Tinjau catatan absensi offline pekerja serta proposal Operator Komputer satu per satu,
-          atau koreksi catatan otoritatif dalam cakupan proyek Anda.
-        </p>
-
-        <div className="review-filter-bar attendance__spacer">
-          <label className="form-field">
-            <span className="form-label">Filter Proyek</span>
-            <select
-              className="attendance__select"
-              value={selectedProjectId}
-              disabled={loading || busyReviewId !== null || busyCorrectionId !== null}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-            >
-              <option value="all">Semua Proyek dalam Cakupan</option>
-              {projectOptions.map((opt) => (
-                <option key={opt.projectId} value={String(opt.projectId)}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="form-field">
-            <span className="form-label">Jenis Sumber Antrean</span>
-            <div className="review-source-tabs" role="group" aria-label="Filter sumber review">
-              <button
-                type="button"
-                className={
-                  sourceFilter === 'all'
-                    ? 'review-source-tab review-source-tab--active'
-                    : 'review-source-tab'
-                }
-                onClick={() => setSourceFilter('all')}
-              >
-                Semua ({pendingRecords.length})
-              </button>
-              <button
-                type="button"
-                className={
-                  sourceFilter === 'field_pwa_offline_sync'
-                    ? 'review-source-tab review-source-tab--active'
-                    : 'review-source-tab'
-                }
-                onClick={() => setSourceFilter('field_pwa_offline_sync')}
-              >
-                Offline PWA ({offlineCount})
-              </button>
-              <button
-                type="button"
-                className={
-                  sourceFilter === 'operator_proposal'
-                    ? 'review-source-tab review-source-tab--active'
-                    : 'review-source-tab'
-                }
-                onClick={() => setSourceFilter('operator_proposal')}
-              >
-                Proposal Op ({proposalCount})
-              </button>
-            </div>
-          </div>
-
-          <div className="review-card__actions">
+        <div className="section-head">
+          <h1 id="supervisor-review-header" className="card__title">
+            Review Tim ({pendingRecords.length})
+          </h1>
+          <div className="review-card__flags">
             <button
               type="button"
-              className="btn btn--secondary review-btn"
+              className="link-btn"
               disabled={!isOnline || loading || busyReviewId !== null || busyCorrectionId !== null}
               onClick={() => void refreshAll()}
             >
@@ -424,23 +340,77 @@ export function SupervisorReviewPage({
             </button>
             <button
               type="button"
-              className="btn btn--secondary review-btn"
+              className="link-btn"
               onClick={() => onNavigate(FIELD_ROUTES.teamEntry)}
             >
-              Catat Absensi Tim
+              Catat Tim
+            </button>
+          </div>
+        </div>
+
+        <div className="review-filter-bar attendance__spacer">
+          {projectOptions.length > 1 ? (
+            <label className="form-field">
+              <span className="form-label">Proyek</span>
+              <select
+                className="attendance__select"
+                value={selectedProjectId}
+                disabled={loading || busyReviewId !== null || busyCorrectionId !== null}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+              >
+                <option value="all">Semua Proyek</option>
+                {projectOptions.map((opt) => (
+                  <option key={opt.projectId} value={String(opt.projectId)}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          <div className="review-source-tabs" role="group" aria-label="Filter jenis catatan">
+            <button
+              type="button"
+              className={
+                sourceFilter === 'all'
+                  ? 'review-source-tab review-source-tab--active'
+                  : 'review-source-tab'
+              }
+              onClick={() => setSourceFilter('all')}
+            >
+              Semua ({pendingRecords.length})
+            </button>
+            <button
+              type="button"
+              className={
+                sourceFilter === 'field_pwa_offline_sync'
+                  ? 'review-source-tab review-source-tab--active'
+                  : 'review-source-tab'
+              }
+              onClick={() => setSourceFilter('field_pwa_offline_sync')}
+            >
+              Offline ({offlineCount})
+            </button>
+            <button
+              type="button"
+              className={
+                sourceFilter === 'operator_proposal'
+                  ? 'review-source-tab review-source-tab--active'
+                  : 'review-source-tab'
+              }
+              onClick={() => setSourceFilter('operator_proposal')}
+            >
+              Operator ({proposalCount})
             </button>
           </div>
         </div>
       </section>
 
       <section className="card" aria-labelledby="review-queue-heading">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Antrean Review Single-Item</p>
-            <h2 id="review-queue-heading" className="card__title">
-              Menunggu Persetujuan Supervisor
-            </h2>
-          </div>
+        <div className="section-head">
+          <h2 id="review-queue-heading" className="card__title">
+            Menunggu Persetujuan
+          </h2>
           <StatusBadge
             label={`${visiblePending.length} Item`}
             tone={visiblePending.length > 0 ? 'warn' : 'ok'}
@@ -454,10 +424,7 @@ export function SupervisorReviewPage({
         ) : null}
 
         {loading ? (
-          <div className="empty-state" role="status" aria-busy="true">
-            <p className="empty-state__title">Memuat Antrean Review Tim…</p>
-            <p className="empty-state__desc">Mengambil data absensi pending dari server.</p>
-          </div>
+          <TeamListSkeleton count={2} />
         ) : loadError ? (
           <div className="alert alert--err" role="alert">
             <p>
@@ -466,7 +433,7 @@ export function SupervisorReviewPage({
             <div className="card__footer">
               <button
                 type="button"
-                className="btn btn--secondary review-btn"
+                className="btn btn--secondary btn--compact"
                 disabled={!isOnline}
                 onClick={() => void refreshAll()}
               >
@@ -476,25 +443,22 @@ export function SupervisorReviewPage({
           </div>
         ) : visiblePending.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-state__title">
-              {hasActiveFilter ? 'Tidak Ada Item pada Filter Ini' : 'Antrean Review Kosong'}
-            </p>
             <p className="empty-state__desc">
               {hasActiveFilter
-                ? 'Coba ubah filter proyek atau pilih "Semua" pada jenis sumber antrean.'
-                : 'Semua catatan absensi offline dan proposal Operator pada proyek Anda sudah selesai direview.'}
+                ? 'Tidak ada catatan pada filter ini.'
+                : 'Semua catatan kehadiran tim sudah diperiksa.'}
             </p>
             {hasActiveFilter ? (
               <div className="card__footer">
                 <button
                   type="button"
-                  className="btn btn--secondary review-btn"
+                  className="link-btn"
                   onClick={() => {
                     setSelectedProjectId('all');
                     setSourceFilter('all');
                   }}
                 >
-                  Tampilkan Semua Antrean
+                  Tampilkan semua
                 </button>
               </div>
             ) : null}
@@ -520,20 +484,11 @@ export function SupervisorReviewPage({
       </section>
 
       <section className="card" aria-labelledby="authority-correction-heading">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Koreksi Data Otoritas</p>
-            <h2 id="authority-correction-heading" className="card__title">
-              Catatan Otoritatif Proyek
-            </h2>
-          </div>
-          <StatusBadge label={`${authorityRecords.length} Tercatat`} tone="info" />
+        <div className="section-head">
+          <h2 id="authority-correction-heading" className="card__title">
+            Catatan Langsung Tim ({authorityRecords.length})
+          </h2>
         </div>
-
-        <p className="card__desc">
-          Koreksi hanya dapat mengubah jam absensi (tetap pada tanggal lokal yang sama, maks. 18
-          jam pasangan) atau referensi sumber dengan menyertakan alasan wajib.
-        </p>
 
         {correctionSuccess ? (
           <div className="alert alert--ok attendance__spacer" role="status">
@@ -542,25 +497,12 @@ export function SupervisorReviewPage({
         ) : null}
 
         {loading ? (
-          <div className="empty-state" role="status" aria-busy="true">
-            <p className="empty-state__title">Memuat Catatan Otoritatif…</p>
-          </div>
+          <TeamListSkeleton count={1} />
         ) : loadError ? null : authorityRecords.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-state__title">Belum Ada Catatan Otoritatif untuk Dikoreksi</p>
             <p className="empty-state__desc">
-              Pencatatan baru Supervisor (`supervisor_entry`) dapat dibuat melalui halaman Catat
-              Tim.
+              Belum ada catatan langsung untuk tim Anda.
             </p>
-            <div className="card__footer">
-              <button
-                type="button"
-                className="btn btn--secondary review-btn"
-                onClick={() => onNavigate(FIELD_ROUTES.teamEntry)}
-              >
-                Catat Absensi Tim
-              </button>
-            </div>
           </div>
         ) : (
           <ul className="assignment-list">

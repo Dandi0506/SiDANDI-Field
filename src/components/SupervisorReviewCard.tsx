@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   formatDerivedWarningLabel,
   formatGpsStatusLabel,
+  formatReadableDateId,
   formatTimeInProjectTz,
+  formatTimezoneLabel,
   formatVerificationFlagLabel,
 } from '../domain/attendanceState.ts';
 import type { FieldErrorUx } from '../domain/fieldErrors.ts';
@@ -40,49 +42,44 @@ export function SupervisorReviewCard({
 
   const selfBlocked = isSelfApprovalBlockedForReview(record, callerIdentity);
   const stateLocked = itemError?.code === 'INVALID_REVIEW_STATE';
-  const actionsDisabled =
-    !isOnline || anyBusy || selfBlocked || stateLocked;
+  const actionsDisabled = !isOnline || anyBusy || selfBlocked || stateLocked;
 
   const isOfflineSource = record.attendance_source === 'field_pwa_offline_sync';
   const hasPairedRejectedWarning =
     record.paired_check_in_rejected === true ||
     Boolean(record.derived_warnings?.includes('PAIRED_CHECK_IN_REJECTED'));
-  const employeeTitle = record.employee_name ?? `Pegawai #${record.employee_id}`;
+  const employeeTitle = record.employee_name ?? 'Pegawai';
   const projectLabel = record.project_code
     ? `${record.project_code}${record.project_name ? ` — ${record.project_name}` : ''}`
-    : record.project_id
-      ? `Proyek #${record.project_id}`
-      : '—';
+    : 'Proyek Aktif';
 
   return (
     <li className="assignment-item">
       <div className="assignment-item__head">
         <div>
           <strong className="assignment-item__name">{employeeTitle}</strong>
-          {record.employee_position ? (
-            <div className="assignment-item__meta">{record.employee_position}</div>
-          ) : null}
-          <div className="assignment-item__code mono">
-            {record.work_date} •{' '}
-            {record.attendance_type === 'check_in' ? 'Check-In' : 'Check-Out'}{' '}
-            {formatTimeInProjectTz(record.client_timestamp, record.timezone)} ({record.timezone})
+          <div className="assignment-item__code">
+            {formatReadableDateId(record.work_date)} ·{' '}
+            {record.attendance_type === 'check_in' ? 'Absen Masuk' : 'Absen Pulang'}{' '}
+            {formatTimeInProjectTz(record.client_timestamp, record.timezone)}{' '}
+            {formatTimezoneLabel(record.timezone)}
           </div>
         </div>
         <StatusBadge
-          label={isOfflineSource ? 'Offline PWA' : 'Proposal Operator'}
+          label={isOfflineSource ? 'Offline' : 'Usulan Operator'}
           tone={isOfflineSource ? 'warn' : 'info'}
         />
       </div>
 
       {hasPairedRejectedWarning ? (
-        <div className="alert alert--warn attendance__spacer" role="alert">
-          {formatDerivedWarningLabel('PAIRED_CHECK_IN_REJECTED')}: Periksa riwayat hari kerja
-          terkait sebelum menyetujui.
+        <div className="alert alert--warn" role="alert">
+          {formatDerivedWarningLabel('PAIRED_CHECK_IN_REJECTED')}. Periksa catatan hari kerja ini
+          sebelum menyetujui.
         </div>
       ) : null}
 
       {record.verification_flags.length > 0 ? (
-        <div className="review-card__flags attendance__spacer">
+        <div className="review-card__flags">
           {record.verification_flags.map((flag) => (
             <span key={flag} className="review-flag">
               {formatVerificationFlagLabel(flag)}
@@ -91,52 +88,49 @@ export function SupervisorReviewCard({
         </div>
       ) : null}
 
-      <ul className="kv-list attendance__spacer">
+      <ul className="kv-list">
         <li className="kv-row">
           <span className="kv-row__label">Proyek</span>
           <span className="kv-row__value kv-row__value--wrap">{projectLabel}</span>
         </li>
         <li className="kv-row">
-          <span className="kv-row__label">Status GPS</span>
+          <span className="kv-row__label">Lokasi</span>
           <span className="kv-row__value kv-row__value--wrap">
             {formatGpsStatusLabel(record.gps_status)}
             {record.distance_from_site_m !== null && record.distance_from_site_m !== undefined
-              ? ` (${record.distance_from_site_m} m dari lokasi)`
+              ? ` (${record.distance_from_site_m} m)`
               : ''}
           </span>
         </li>
         {record.source_reference ? (
           <li className="kv-row">
-            <span className="kv-row__label">Referensi Sumber</span>
-            <span className="kv-row__value kv-row__value--wrap">
-              {record.source_reference}
-            </span>
+            <span className="kv-row__label">Buku Hadir</span>
+            <span className="kv-row__value kv-row__value--wrap">{record.source_reference}</span>
           </li>
         ) : null}
-        <li className="kv-row">
-          <span className="kv-row__label">Dicatat Oleh</span>
-          <span className="kv-row__value mono">{record.recorded_by ?? '—'}</span>
-        </li>
+        {record.recorded_by ? (
+          <li className="kv-row">
+            <span className="kv-row__label">Dicatat Oleh</span>
+            <span className="kv-row__value mono">{record.recorded_by}</span>
+          </li>
+        ) : null}
         {record.photo_bypass_reason ? (
           <li className="kv-row">
             <span className="kv-row__label">Alasan Tanpa Foto</span>
-            <span className="kv-row__value kv-row__value--wrap">
-              {record.photo_bypass_reason}
-            </span>
+            <span className="kv-row__value kv-row__value--wrap">{record.photo_bypass_reason}</span>
           </li>
         ) : null}
       </ul>
 
       {selfBlocked ? (
-        <div className="alert alert--warn attendance__spacer" role="alert">
-          <strong>Aksi Review Dikunci (Anti Self-Approval):</strong> Anda tidak dapat menyetujui
-          atau menolak catatan absensi milik sendiri maupun yang Anda catat. Minta rekan Supervisor
-          lain yang berwenang di proyek ini untuk memprosesnya.
+        <div className="alert alert--warn" role="alert">
+          Anda tidak dapat memproses catatan milik sendiri. Minta rekan Supervisor lain di proyek
+          ini.
         </div>
       ) : null}
 
       {itemError ? (
-        <div className="alert alert--err attendance__spacer" role="alert">
+        <div className="alert alert--err" role="alert">
           <p>
             <strong>{itemError.title}:</strong> {itemError.message} {itemError.guidance}
           </p>
@@ -144,11 +138,11 @@ export function SupervisorReviewCard({
             <div className="card__footer">
               <button
                 type="button"
-                className="btn btn--secondary review-btn"
+                className="btn btn--secondary btn--compact"
                 disabled={!isOnline || anyBusy}
                 onClick={() => void onReloadLatest()}
               >
-                Muat Ulang Data Terbaru
+                Muat Ulang
               </button>
             </div>
           ) : null}
@@ -157,18 +151,16 @@ export function SupervisorReviewCard({
 
       {!rejectMode ? (
         <div className="review-inline-form">
-          <label className="form-field">
-            <span className="form-label">Catatan Persetujuan (Opsional)</span>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Catatan tambahan untuk riwayat review (opsional)"
-              value={approvalNote}
-              maxLength={300}
-              disabled={actionsDisabled}
-              onChange={(e) => setApprovalNote(e.target.value)}
-            />
-          </label>
+          <input
+            type="text"
+            className="form-input"
+            aria-label="Catatan persetujuan (opsional)"
+            placeholder="Catatan tambahan (opsional)"
+            value={approvalNote}
+            maxLength={300}
+            disabled={actionsDisabled}
+            onChange={(e) => setApprovalNote(e.target.value)}
+          />
           <div className="review-card__actions">
             <button
               type="button"
@@ -191,28 +183,25 @@ export function SupervisorReviewCard({
       ) : (
         <div className="review-inline-form">
           <label className="form-field">
-            <span className="form-label">Alasan Penolakan (Wajib)</span>
+            <span className="form-label">Alasan Penolakan</span>
             <input
               type="text"
               className="form-input"
-              placeholder="Contoh: Jam masuk tidak sesuai log lapangan / foto tidak jelas"
+              placeholder="Contoh: Jam masuk belum sesuai"
               value={rejectReason}
               maxLength={300}
               disabled={actionsDisabled}
               onChange={(e) => setRejectReason(e.target.value)}
             />
-            <span className="attendance__hint">
-              Alasan wajib diisi agar pekerja atau Operator mengetahui perbaikan yang diperlukan.
-            </span>
           </label>
           <div className="review-card__actions">
             <button
               type="button"
-              className="btn btn--danger review-btn"
+              className="btn btn--danger-solid review-btn"
               disabled={actionsDisabled || rejectReason.trim() === ''}
               onClick={() => void onReject(record.id, rejectReason)}
             >
-              {isBusy ? 'Mengirim Penolakan…' : 'Kirim Penolakan'}
+              {isBusy ? 'Mengirim…' : 'Kirim Penolakan'}
             </button>
             <button
               type="button"

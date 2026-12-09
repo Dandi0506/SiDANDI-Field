@@ -3,10 +3,13 @@ import { ApiClientError } from '../api/httpClient.ts';
 import { canAccessTeamEntry } from '../app/navItems.ts';
 import { FIELD_ROUTES } from '../app/router.ts';
 import { generateSecureUuidV4 } from '../auth/deviceId.ts';
+import { TeamListSkeleton } from '../components/FieldSkeletons.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import {
   formatDatetimeLocalInProjectTz,
+  formatReadableDateId,
   formatTimeInProjectTz,
+  formatTimezoneLabel,
   parseDatetimeLocalInProjectTz,
 } from '../domain/attendanceState.ts';
 import { mapFieldErrorToUx } from '../domain/fieldErrors.ts';
@@ -48,7 +51,6 @@ export function TeamEntryPage({
   const [teamAssignments, setTeamAssignments] = useState<ReadonlyArray<FieldAssignment>>([]);
   const [rejectedProposals, setRejectedProposals] = useState<ReadonlyArray<AttendanceRecord>>([]);
 
-  // Traditional team entry form state
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [attendanceType, setAttendanceType] = useState<AttendanceType>('check_in');
   const [localDatetime, setLocalDatetime] = useState(() =>
@@ -59,7 +61,6 @@ export function TeamEntryPage({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
-  // Operator resubmit state keyed by attendance.id
   const [drafts, setDrafts] = useState<Readonly<Record<string, ResubmitDraft>>>({});
   const [resubmittingId, setResubmittingId] = useState<string | null>(null);
   const [resubmitError, setResubmitError] = useState<string | null>(null);
@@ -111,7 +112,7 @@ export function TeamEntryPage({
         });
         setLoadError(`${ux.title}: ${ux.message} ${ux.guidance}`);
       } else {
-        setLoadError('Gagal memuat daftar penugasan tim dan proposal ditolak.');
+        setLoadError('Gagal memuat daftar anggota proyek.');
       }
     } finally {
       setLoading(false);
@@ -143,7 +144,7 @@ export function TeamEntryPage({
           });
           setLoadError(`${ux.title}: ${ux.message} ${ux.guidance}`);
         } else {
-          setLoadError('Gagal memuat daftar penugasan tim dan proposal ditolak.');
+          setLoadError('Gagal memuat daftar anggota proyek.');
         }
       })
       .finally(() => {
@@ -158,12 +159,8 @@ export function TeamEntryPage({
   if (phase === 'idle' || phase === 'loading') {
     return (
       <div className="page-stack">
-        <section className="card" aria-busy="true" role="status">
-          <p className="card__eyebrow">Catat Tim</p>
-          <h2 className="card__title">Memuat Identitas Peran…</h2>
-          <p className="card__desc">
-            Memeriksa otorisasi Operator / Supervisor / Admin pada proyek Anda.
-          </p>
+        <section className="card" aria-busy="true" aria-label="Mempersiapkan pencatatan tim">
+          <TeamListSkeleton count={2} />
         </section>
       </div>
     );
@@ -173,21 +170,18 @@ export function TeamEntryPage({
     return (
       <div className="page-stack">
         <section className="card" role="alert">
-          <p className="card__eyebrow">Akses Dibatasi</p>
-          <h2 className="card__title">Halaman Catat Tim Hanya untuk Peran Proyek</h2>
+          <h2 className="card__title">Halaman Khusus Petugas Proyek</h2>
           <p className="card__desc">
-            Fitur pencatatan tradisional tim hanya tersedia bagi Operator Komputer,
-            Supervisor proyek, atau Admin/HR perusahaan terverifikasi.
+            Menu ini tersedia untuk Operator Komputer, Supervisor proyek, atau Admin perusahaan
+            terkait.
           </p>
-          <div className="card__footer">
-            <button
-              type="button"
-              className="btn btn--primary btn--block"
-              onClick={() => onNavigate(FIELD_ROUTES.home)}
-            >
-              Kembali ke Beranda
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block"
+            onClick={() => onNavigate(FIELD_ROUTES.home)}
+          >
+            Kembali ke Beranda
+          </button>
         </section>
       </div>
     );
@@ -196,6 +190,7 @@ export function TeamEntryPage({
   const selectedAssignment =
     teamAssignments.find((a) => a.id === selectedAssignmentId) ?? teamAssignments[0] ?? null;
   const projectTz = selectedAssignment?.project_timezone ?? 'Asia/Jakarta';
+  const tzLabel = formatTimezoneLabel(projectTz);
   const roleInfo = resolveEffectiveTraditionalRoleLabel(identity);
 
   const handleTraditionalSubmit = async () => {
@@ -205,7 +200,7 @@ export function TeamEntryPage({
 
     const parsedIso = parseDatetimeLocalInProjectTz(localDatetime, projectTz);
     if (!parsedIso) {
-      setSubmitError('Waktu absensi tidak valid. Pastikan format tanggal & jam terisi lengkap.');
+      setSubmitError('Pastikan tanggal dan jam terisi lengkap.');
       return;
     }
 
@@ -221,19 +216,18 @@ export function TeamEntryPage({
         sourceReference,
       });
 
-      const empName =
-        selectedAssignment.employee_name ?? `Pegawai #${selectedAssignment.employee_id}`;
+      const empName = selectedAssignment.employee_name ?? 'Pegawai terpilih';
       setSubmitSuccess(
         result.status === 'duplicate'
-          ? `Absensi tradisional untuk ${empName} sudah tercatat sebelumnya (idempotent).`
-          : `Absensi tradisional ${empName} berhasil disimpan (${roleInfo.outcomeLabel}).`,
+          ? `Kehadiran untuk ${empName} sudah tercatat sebelumnya.`
+          : `Kehadiran ${empName} tersimpan (${roleInfo.outcomeLabel}).`,
       );
       setSourceReference('');
       await refreshAll();
     } catch (err) {
       if (err instanceof ApiClientError && err.isNetworkError) {
         setSubmitError(
-          'Koneksi terputus saat mengirim pencatatan tradisional tim. Periksa daftar absensi proyek sebelum mencoba lagi.',
+          'Koneksi terputus saat mengirim data. Periksa riwayat proyek sebelum mencoba lagi.',
         );
       } else if (err instanceof ApiClientError) {
         const ux = mapFieldErrorToUx({
@@ -243,7 +237,7 @@ export function TeamEntryPage({
         });
         setSubmitError(`${ux.title}: ${ux.message} ${ux.guidance}`);
       } else {
-        setSubmitError('Gagal mengirim pencatatan absensi tradisional tim.');
+        setSubmitError('Gagal menyimpan catatan kehadiran tim.');
       }
     } finally {
       setSubmitting(false);
@@ -284,7 +278,7 @@ export function TeamEntryPage({
 
     if (!tsChanged && !refChanged) {
       setResubmitError(
-        'Ubah jam absensi atau referensi sumber terlebih dahulu sebelum mengajukan ulang.',
+        'Ubah jam kehadiran atau catatan buku hadir sebelum mengirim ulang.',
       );
       return;
     }
@@ -299,7 +293,7 @@ export function TeamEntryPage({
         ...(refChanged ? { sourceReference: cleanRef } : {}),
       });
       setResubmitSuccess(
-        'Proposal berhasil diperbarui dan diajukan kembali untuk review Supervisor proyek.',
+        'Perbaikan dikirim ulang untuk diperiksa Supervisor.',
       );
       await refreshAll();
     } catch (err) {
@@ -314,7 +308,7 @@ export function TeamEntryPage({
         });
         setResubmitError(`${ux.title}: ${ux.message} ${ux.guidance}`);
       } else {
-        setResubmitError('Gagal mengajukan ulang proposal absensi.');
+        setResubmitError('Gagal mengirim ulang perbaikan.');
       }
     } finally {
       setResubmittingId(null);
@@ -325,66 +319,55 @@ export function TeamEntryPage({
     <div className="page-stack">
       {!isOnline ? (
         <section className="banner banner--warn" role="alert">
-          <div>
-            <strong>Mode Offline:</strong> Pencatatan tradisional tim & ajukan ulang proposal
-            memerlukan koneksi server aktif. Antrean pribadi Anda tetap aman di halaman Beranda.
-          </div>
+          <span>Pencatatan anggota tim membutuhkan koneksi internet aktif.</span>
           <button
             type="button"
             className="btn btn--secondary btn--compact"
             onClick={() => onNavigate(FIELD_ROUTES.home)}
           >
-            Buka Beranda
+            Beranda
           </button>
         </section>
       ) : null}
 
       <section className="card" aria-labelledby="team-entry-heading">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Pencatatan Tradisional Tim</p>
-            <h2 id="team-entry-heading" className="card__title">
-              Catat Absensi Anggota Proyek
-            </h2>
-          </div>
+        <div className="section-head">
+          <h2 id="team-entry-heading" className="card__title">
+            Catat Kehadiran Tim
+          </h2>
           <StatusBadge label={roleInfo.sourceLabel} tone="info" />
         </div>
 
         <p className="card__desc">
-          Status hasil server: <strong>{roleInfo.outcomeLabel}</strong>. Pencatatan untuk diri
-          sendiri otomatis disembunyikan sesuai kebijakan anti self-approval.
+          {roleInfo.outcomeLabel}. Catatan untuk akun Anda sendiri dikelola di menu Absen.
         </p>
 
         {loading ? (
-          <div className="empty-state" role="status" aria-busy="true">
-            <p className="empty-state__title">Memuat Daftar Anggota Proyek…</p>
-            <p className="empty-state__desc">Mengambil penugasan aktif dari server.</p>
-          </div>
+          <TeamListSkeleton count={1} />
         ) : loadError ? (
           <div className="alert alert--err" role="alert">
             <p>{loadError}</p>
             <div className="card__footer">
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="btn btn--secondary btn--compact"
                 disabled={!isOnline}
                 onClick={() => void refreshAll()}
               >
-                Muat Ulang Data
+                Muat Ulang
               </button>
             </div>
           </div>
         ) : teamAssignments.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-state__title">Belum Ada Anggota Tim Aktif</p>
             <p className="empty-state__desc">
-              Tidak ditemukan penugasan aktif milik pegawai lain di proyek Anda saat ini.
+              Belum ada rekan tim aktif di proyek Anda saat ini.
             </p>
           </div>
         ) : (
           <div className="auth-form">
             <label className="form-field">
-              <span className="form-label">Pegawai & Proyek Target</span>
+              <span className="form-label">Pegawai &amp; Proyek</span>
               <select
                 className="attendance__select"
                 value={selectedAssignment?.id ?? ''}
@@ -393,15 +376,15 @@ export function TeamEntryPage({
               >
                 {teamAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.employee_name ?? `Pegawai #${a.employee_id}`} — {a.project_code} (
-                    {a.company_code}) [{formatFieldRoleLabel(a.field_role)}]
+                    {a.employee_name ?? 'Pegawai'} — {a.project_code} ({a.company_code}) [
+                    {formatFieldRoleLabel(a.field_role)}]
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="form-field">
-              <span className="form-label">Jenis Absensi</span>
+              <span className="form-label">Jenis Kehadiran</span>
               <select
                 className="attendance__select"
                 value={attendanceType}
@@ -410,13 +393,13 @@ export function TeamEntryPage({
                   setAttendanceType(e.target.value === 'check_out' ? 'check_out' : 'check_in')
                 }
               >
-                <option value="check_in">Check-In</option>
-                <option value="check_out">Check-Out</option>
+                <option value="check_in">Absen Masuk</option>
+                <option value="check_out">Absen Pulang</option>
               </select>
             </label>
 
             <label className="form-field">
-              <span className="form-label">Waktu Absensi ({projectTz})</span>
+              <span className="form-label">Waktu ({tzLabel})</span>
               <input
                 type="datetime-local"
                 className="form-input"
@@ -427,11 +410,11 @@ export function TeamEntryPage({
             </label>
 
             <label className="form-field">
-              <span className="form-label">Referensi Sumber Wajib (Buku Hadir / Sheet)</span>
+              <span className="form-label">Catatan Buku Hadir / Referensi</span>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Contoh: Buku Hadir Proyek #12 Hal. 3"
+                placeholder="Contoh: Buku Hadir Hal. 3"
                 value={sourceReference}
                 maxLength={200}
                 disabled={submitting || !isOnline}
@@ -456,24 +439,17 @@ export function TeamEntryPage({
               disabled={!isOnline || submitting}
               onClick={() => void handleTraditionalSubmit()}
             >
-              {submitting ? 'Mengirim Pencatatan…' : 'Simpan Pencatatan Tradisional'}
+              {submitting ? 'Menyimpan…' : 'Simpan Kehadiran Tim'}
             </button>
           </div>
         )}
       </section>
 
       <section className="card" aria-labelledby="rejected-proposals-heading">
-        <div className="card__head-row">
-          <div>
-            <p className="card__eyebrow">Operator Komputer (`operator_resubmit`)</p>
-            <h2 id="rejected-proposals-heading" className="card__title">
-              Proposal Ditolak Perlu Perbaikan
-            </h2>
-          </div>
-          <StatusBadge
-            label={`${rejectedProposals.length} Item`}
-            tone={rejectedProposals.length > 0 ? 'warn' : 'ok'}
-          />
+        <div className="section-head">
+          <h2 id="rejected-proposals-heading" className="card__title">
+            Perlu Diperbaiki ({rejectedProposals.length})
+          </h2>
         </div>
 
         {resubmitError ? (
@@ -483,7 +459,7 @@ export function TeamEntryPage({
               <div className="card__footer">
                 <button
                   type="button"
-                  className="btn btn--secondary"
+                  className="btn btn--secondary btn--compact"
                   disabled={!isOnline || loading}
                   onClick={() => void refreshAll()}
                 >
@@ -500,14 +476,11 @@ export function TeamEntryPage({
         ) : null}
 
         {loading ? (
-          <div className="empty-state" role="status" aria-busy="true">
-            <p className="empty-state__title">Memeriksa Proposal Ditolak…</p>
-          </div>
+          <TeamListSkeleton count={1} />
         ) : rejectedProposals.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-state__title">Tidak Ada Proposal Ditolak</p>
             <p className="empty-state__desc">
-              Semua proposal yang Anda ajukan tidak ada yang berstatus ditolak saat ini.
+              Tidak ada catatan yang perlu diperbaiki saat ini.
             </p>
           </div>
         ) : (
@@ -520,13 +493,12 @@ export function TeamEntryPage({
                   <div className="assignment-item__head">
                     <div>
                       <strong className="assignment-item__name">
-                        {rec.employee_name ?? `Pegawai #${rec.employee_id}`}
+                        {rec.employee_name ?? 'Pegawai'}
                       </strong>
-                      <div className="assignment-item__code mono">
-                        {rec.work_date} •{' '}
-                        {rec.attendance_type === 'check_in' ? 'Check-In' : 'Check-Out'}{' '}
-                        {formatTimeInProjectTz(rec.client_timestamp, rec.timezone)} (Rev{' '}
-                        {rec.revision_no ?? 1})
+                      <div className="assignment-item__code">
+                        {formatReadableDateId(rec.work_date)} ·{' '}
+                        {rec.attendance_type === 'check_in' ? 'Absen Masuk' : 'Absen Pulang'}{' '}
+                        {formatTimeInProjectTz(rec.client_timestamp, rec.timezone)}
                       </div>
                     </div>
                     <StatusBadge label="Ditolak" tone="err" />
@@ -534,14 +506,16 @@ export function TeamEntryPage({
 
                   {rec.review_reason ? (
                     <p className="attendance__hint" role="alert">
-                      Alasan Penolakan: {rec.review_reason}
-                      {rec.reviewed_by ? ` (oleh ${rec.reviewed_by})` : ''}
+                      Alasan: {rec.review_reason}
+                      {rec.reviewed_by ? ` (${rec.reviewed_by})` : ''}
                     </p>
                   ) : null}
 
                   <div className="auth-form attendance__spacer">
                     <label className="form-field">
-                      <span className="form-label">Perbaiki Jam ({rec.timezone})</span>
+                      <span className="form-label">
+                        Jam ({formatTimezoneLabel(rec.timezone)})
+                      </span>
                       <input
                         type="datetime-local"
                         className="form-input"
@@ -554,7 +528,7 @@ export function TeamEntryPage({
                     </label>
 
                     <label className="form-field">
-                      <span className="form-label">Perbaiki Referensi Sumber</span>
+                      <span className="form-label">Catatan Buku Hadir</span>
                       <input
                         type="text"
                         className="form-input"
@@ -568,11 +542,11 @@ export function TeamEntryPage({
                     </label>
 
                     <label className="form-field">
-                      <span className="form-label">Alasan Pengajuan Ulang (Wajib)</span>
+                      <span className="form-label">Keterangan Perbaikan</span>
                       <input
                         type="text"
                         className="form-input"
-                        placeholder="Jelaskan koreksi sesuai catatan Supervisor"
+                        placeholder="Jelaskan perbaikan Anda"
                         value={draft.reason}
                         maxLength={300}
                         disabled={!isOnline || isBusy}
@@ -586,7 +560,7 @@ export function TeamEntryPage({
                       disabled={!isOnline || isBusy}
                       onClick={() => void handleResubmit(rec)}
                     >
-                      {isBusy ? 'Mengajukan Ulang…' : 'Ajukan Ulang Proposal'}
+                      {isBusy ? 'Mengirim…' : 'Kirim Ulang'}
                     </button>
                   </div>
                 </li>

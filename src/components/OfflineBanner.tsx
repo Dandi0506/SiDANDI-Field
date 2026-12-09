@@ -8,8 +8,7 @@ export function OfflineBanner({ isOnline }: OfflineBannerProps) {
   return (
     <div className="banner banner--warn" role="status" aria-live="polite">
       <span>
-        Perangkat sedang offline. App shell SiDANDI Field tetap berjalan dari
-        cache lokal.
+        Sedang offline — absensi tetap tersimpan di HP dan terkirim saat sinyal kembali.
       </span>
     </div>
   );

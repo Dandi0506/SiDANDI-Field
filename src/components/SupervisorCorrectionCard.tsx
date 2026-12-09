@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
   formatDatetimeLocalInProjectTz,
+  formatReadableDateId,
   formatTimeInProjectTz,
+  formatTimezoneLabel,
   parseDatetimeLocalInProjectTz,
 } from '../domain/attendanceState.ts';
 import type { FieldErrorUx } from '../domain/fieldErrors.ts';
 import type { AttendanceRecord } from '../types/attendance.ts';
-import { StatusBadge } from './StatusBadge.tsx';
 
 export interface SupervisorCorrectionCardProps {
   readonly record: AttendanceRecord;
@@ -52,10 +53,9 @@ export function SupervisorCorrectionCard({
 
   const currentRevision = record.revision_no ?? 1;
   const sourceLabel =
-    record.attendance_source === 'admin_reconciliation'
-      ? 'Admin Reconciliation'
-      : 'Supervisor Entry';
-  const employeeTitle = record.employee_name ?? `Pegawai #${record.employee_id}`;
+    record.attendance_source === 'admin_reconciliation' ? 'Dicatat Admin' : 'Dicatat Supervisor';
+  const employeeTitle = record.employee_name ?? 'Pegawai';
+  const tzLabel = formatTimezoneLabel(record.timezone);
   const staleConflict = itemError?.code === 'STALE_REVISION_CONFLICT';
   const correctionLocked = itemError?.code === 'UNSUPPORTED_CORRECTION_STATE';
 
@@ -71,17 +71,15 @@ export function SupervisorCorrectionCard({
   const handleSave = async () => {
     setLocalValidationError(null);
     if (!nextIso) {
-      setLocalValidationError('Waktu absensi tidak valid. Pastikan tanggal & jam terisi lengkap.');
+      setLocalValidationError('Pastikan tanggal dan jam terisi lengkap.');
       return;
     }
     if (!tsChanged && !refChanged) {
-      setLocalValidationError(
-        'Ubah waktu absensi atau referensi sumber terlebih dahulu sebelum menyimpan koreksi.',
-      );
+      setLocalValidationError('Ubah jam atau catatan buku hadir terlebih dahulu.');
       return;
     }
     if (!reason.trim()) {
-      setLocalValidationError('Alasan koreksi wajib diisi.');
+      setLocalValidationError('Alasan perbaikan wajib diisi.');
       return;
     }
 
@@ -103,40 +101,32 @@ export function SupervisorCorrectionCard({
       <div className="assignment-item__head">
         <div>
           <strong className="assignment-item__name">{employeeTitle}</strong>
-          <div className="assignment-item__code mono">
-            {record.work_date} •{' '}
-            {record.attendance_type === 'check_in' ? 'Check-In' : 'Check-Out'}{' '}
-            {formatTimeInProjectTz(record.client_timestamp, record.timezone)} ({record.timezone}) •
-            Rev {currentRevision}
+          <div className="assignment-item__code">
+            {formatReadableDateId(record.work_date)} ·{' '}
+            {record.attendance_type === 'check_in' ? 'Absen Masuk' : 'Absen Pulang'}{' '}
+            {formatTimeInProjectTz(record.client_timestamp, record.timezone)} {tzLabel}
           </div>
           <div className="assignment-item__meta">
             {sourceLabel}
-            {record.source_reference ? ` • ${record.source_reference}` : ''}
+            {record.source_reference ? ` · ${record.source_reference}` : ''}
           </div>
         </div>
-        <StatusBadge label="Tercatat (Otoritas)" tone="info" />
-      </div>
-
-      {!expanded ? (
-        <div className="card__footer">
+        {!expanded ? (
           <button
             type="button"
-            className="btn btn--secondary btn--block review-btn"
+            className="link-btn"
             disabled={!isOnline || anyBusy || correctionLocked}
             onClick={handleOpen}
           >
-            Koreksi Data
+            Ubah
           </button>
-        </div>
-      ) : (
-        <div className="review-inline-form">
-          <p className="attendance__hint">
-            Koreksi hanya untuk jam pada tanggal lokal yang sama (maks. 18 jam pasangan) dan
-            referensi sumber. Revisi aktif: <strong>Rev {currentRevision}</strong>.
-          </p>
+        ) : null}
+      </div>
 
+      {expanded ? (
+        <div className="review-inline-form">
           <label className="form-field">
-            <span className="form-label">Waktu Absensi ({record.timezone})</span>
+            <span className="form-label">Jam Kehadiran ({tzLabel})</span>
             <input
               type="datetime-local"
               className="form-input"
@@ -144,17 +134,14 @@ export function SupervisorCorrectionCard({
               disabled={!isOnline || anyBusy}
               onChange={(e) => setLocalDatetime(e.target.value)}
             />
-            <span className="attendance__hint">
-              Tidak boleh menggeser tanggal kerja Check-In atau tanggal lokal Check-Out.
-            </span>
           </label>
 
           <label className="form-field">
-            <span className="form-label">Referensi Sumber</span>
+            <span className="form-label">Catatan Buku Hadir</span>
             <input
               type="text"
               className="form-input"
-              placeholder="Contoh: Buku Hadir Proyek #12 Hal. 4"
+              placeholder="Contoh: Buku Hadir Hal. 4"
               value={sourceReference}
               maxLength={200}
               disabled={!isOnline || anyBusy}
@@ -163,11 +150,11 @@ export function SupervisorCorrectionCard({
           </label>
 
           <label className="form-field">
-            <span className="form-label">Alasan Koreksi (Wajib)</span>
+            <span className="form-label">Alasan Perbaikan</span>
             <input
               type="text"
               className="form-input"
-              placeholder="Jelaskan alasan koreksi jam atau referensi sumber"
+              placeholder="Jelaskan alasan perubahan"
               value={reason}
               maxLength={300}
               disabled={!isOnline || anyBusy}
@@ -190,11 +177,11 @@ export function SupervisorCorrectionCard({
                 <div className="card__footer">
                   <button
                     type="button"
-                    className="btn btn--secondary review-btn"
+                    className="btn btn--secondary btn--compact"
                     disabled={!isOnline || anyBusy}
                     onClick={() => void onReloadLatest()}
                   >
-                    Muat Ulang Data Terbaru
+                    Muat Ulang
                   </button>
                 </div>
               ) : null}
@@ -214,7 +201,7 @@ export function SupervisorCorrectionCard({
               }
               onClick={() => void handleSave()}
             >
-              {isBusy ? 'Menyimpan Koreksi…' : 'Simpan Koreksi'}
+              {isBusy ? 'Menyimpan…' : 'Simpan'}
             </button>
             <button
               type="button"
@@ -226,7 +213,7 @@ export function SupervisorCorrectionCard({
             </button>
           </div>
         </div>
-      )}
+      ) : null}
     </li>
   );
 }

@@ -1,6 +1,3 @@
-import { StatusBadge } from '@/components/StatusBadge';
-import { FIELD_APP_INFO } from '@/domain/environment';
-
 interface AppHeaderProps {
   readonly isOnline: boolean;
 }
@@ -8,14 +5,22 @@ interface AppHeaderProps {
 export function AppHeader({ isOnline }: AppHeaderProps) {
   return (
     <header className="app-header">
-      <div>
-        <h1 className="app-header__title">{FIELD_APP_INFO.name}</h1>
-        <p className="app-header__subtitle">{FIELD_APP_INFO.phase}</p>
+      <div className="app-header__brand">
+        <div className="app-header__logo-wrap" aria-hidden="true">
+          <img src="/field/icons/logo-mark.svg" alt="" className="app-header__logo" />
+        </div>
+        <div className="app-header__title-row">
+          <h1 className="app-header__title">SiDANDI</h1>
+          <span className="app-header__tag">Field</span>
+        </div>
       </div>
-      <StatusBadge
-        label={isOnline ? 'Online' : 'Offline'}
-        tone={isOnline ? 'ok' : 'warn'}
-      />
+      <span className="conn-pill" role="status" aria-live="polite">
+        <span
+          className={isOnline ? 'status-dot status-dot--ok' : 'status-dot status-dot--warn'}
+          aria-hidden="true"
+        />
+        {isOnline ? 'Online' : 'Offline'}
+      </span>
     </header>
   );
 }

@@ -105,6 +105,46 @@ export function getProjectLocalDateYmd(
   return `${y}-${m}-${d}`;
 }
 
+const MONTHS_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+] as const;
+
+export function formatTimezoneLabel(timeZone: string | null | undefined): string {
+  switch ((timeZone ?? '').trim()) {
+    case 'Asia/Jakarta':
+      return 'WIB';
+    case 'Asia/Makassar':
+      return 'WITA';
+    case 'Asia/Jayapura':
+      return 'WIT';
+    default:
+      return (timeZone ?? '').trim() || 'WIB';
+  }
+}
+
+export function formatReadableDateId(ymd: string | null | undefined): string {
+  const clean = (ymd ?? '').trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!m) return clean || '—';
+  const year = m[1];
+  const monthIdx = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const monthName = MONTHS_ID[monthIdx];
+  if (!monthName || !Number.isFinite(day)) return clean;
+  return `${day} ${monthName} ${year}`;
+}
+
 export function formatTimeInProjectTz(
   isoString: string | null | undefined,
   timeZone = 'Asia/Jakarta',
@@ -258,13 +298,13 @@ export function groupAttendanceHistoryByDate(
 export function formatVerificationFlagLabel(flag: string): string {
   switch (flag) {
     case 'OUT_OF_GEOFENCE':
-      return 'Di Luar Geofence (Advisory)';
+      return 'Di Luar Area Proyek';
     case 'PHOTO_BYPASSED':
-      return 'Tanpa Foto (Bypass Alasan)';
+      return 'Absen Tanpa Foto';
     case 'BIOMETRIC_FACE_VERIFIED':
-      return 'Biometrik Wajah Terverifikasi';
+      return 'Wajah Terverifikasi';
     case 'GPS_UNAVAILABLE':
-      return 'Lokasi GPS Tidak Tersedia';
+      return 'Lokasi Tidak Tersedia';
     default:
       return flag;
   }
@@ -273,13 +313,13 @@ export function formatVerificationFlagLabel(flag: string): string {
 export function formatGpsStatusLabel(status: string): string {
   switch (status) {
     case 'ok':
-      return 'Lokasi Tersedia';
+      return 'Lokasi Ditemukan';
     case 'denied':
-      return 'Izin Lokasi Ditolak (Advisory)';
+      return 'Izin Lokasi Belum Aktif';
     case 'low_accuracy':
-      return 'Akurasi GPS Rendah (Advisory)';
+      return 'Sinyal Lokasi Kurang Akurat';
     default:
-      return 'Lokasi Tidak Tersedia (Advisory)';
+      return 'Lokasi Tidak Tersedia';
   }
 }
 
@@ -320,19 +360,19 @@ export function classifyOfflineSyncOutcome(
 export function formatReviewStatusLabel(status: string | null | undefined): string {
   switch ((status ?? '').trim().toLowerCase()) {
     case 'recorded_direct':
-      return 'Tercatat (Online)';
+      return 'Tercatat';
     case 'recorded_by_authority':
-      return 'Tercatat (Otoritas)';
+      return 'Dicatat Langsung';
     case 'approved':
       return 'Disetujui';
     case 'auto_verified':
       return 'Terverifikasi Otomatis';
     case 'pending':
-      return 'Menunggu Review';
+      return 'Menunggu Persetujuan';
     case 'rejected':
       return 'Ditolak';
     case 'legacy_recorded':
-      return 'Catatan Lama';
+      return 'Catatan Sebelumnya';
     default:
       return '';
   }
@@ -341,7 +381,7 @@ export function formatReviewStatusLabel(status: string | null | undefined): stri
 export function formatDerivedWarningLabel(warning: string): string {
   switch (warning.trim()) {
     case 'PAIRED_CHECK_IN_REJECTED':
-      return 'Check-In pasangan ditolak';
+      return 'Absen masuk sebelumnya ditolak';
     default:
       return warning;
   }
