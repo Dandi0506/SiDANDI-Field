@@ -11,6 +11,7 @@ import type { FieldErrorUx } from '../domain/fieldErrors.ts';
 import { isSelfApprovalBlockedForReview } from '../services/fieldWorkflowService.ts';
 import type { AttendanceRecord } from '../types/attendance.ts';
 import type { FieldUserIdentity } from '../types/field.ts';
+import { IconCheck, IconClose } from './FieldIcons.tsx';
 import { StatusBadge } from './StatusBadge.tsx';
 
 export interface SupervisorReviewCardProps {
@@ -168,7 +169,8 @@ export function SupervisorReviewCard({
               disabled={actionsDisabled}
               onClick={() => void onApprove(record.id, approvalNote)}
             >
-              {isBusy ? 'Menyetujui…' : 'Setujui'}
+              <IconCheck size={15} />
+              <span>{isBusy ? 'Menyetujui…' : 'Setujui'}</span>
             </button>
             <button
               type="button"
@@ -176,7 +178,8 @@ export function SupervisorReviewCard({
               disabled={actionsDisabled}
               onClick={() => setRejectMode(true)}
             >
-              Tolak
+              <IconClose size={15} />
+              <span>Tolak</span>
             </button>
           </div>
         </div>

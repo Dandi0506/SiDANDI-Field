@@ -146,8 +146,9 @@
 
   .field-nav__item--active {
     border-left-color: var(--color-brand-accent);
-    background: var(--color-brand-accent-soft);
-    color: var(--color-brand-accent);
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--elev-1);
   }
 
   .field-shell__main {
@@ -260,22 +261,21 @@
   color: var(--color-text-muted);
 }
 
-/* Hybrid Open-Canvas Underline Inputs */
+/* Fluent Borderless-First Soft-Filled Inputs */
 .form-input {
   width: 100%;
-  min-height: 2.65rem;
-  padding: 0.45rem 0.25rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
   font-size: 0.9375rem;
   font-family: inherit;
   color: var(--color-text);
-  background: transparent;
-  border: 0;
-  border-bottom: 1.5px solid var(--color-input-line);
-  border-radius: 4px 4px 0 0;
+  background: var(--color-input-bg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.16s ease,
-    background-color 0.15s ease;
+    border-color 0.18s ease,
+    box-shadow 0.2s var(--spring),
+    background-color 0.18s ease;
 }
 
 .form-input::placeholder {
@@ -283,20 +283,20 @@
 }
 
 .form-input:hover:not(:disabled):not(:focus) {
-  background: color-mix(in srgb, var(--color-text) 3.5%, transparent);
-  border-bottom-color: var(--color-border-strong);
+  background: var(--color-hover);
+  border-color: var(--color-border);
 }
 
 .form-input:focus {
   outline: none;
-  background: color-mix(in srgb, var(--color-brand-accent) 5%, transparent);
-  border-bottom-color: var(--color-brand-accent);
-  box-shadow: 0 1px 0 0 var(--color-brand-accent);
+  background: var(--color-surface);
+  border-color: var(--color-brand-accent);
+  box-shadow: 0 0 0 3.5px var(--color-brand-accent-soft);
 }
 
 .form-input:disabled {
   background: transparent;
-  border-bottom-style: dashed;
+  border: 1px dashed var(--color-border);
   color: var(--color-text-muted);
   opacity: 0.6;
   cursor: not-allowed;
@@ -307,14 +307,14 @@
 .form-input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--color-text);
   caret-color: var(--color-text);
-  box-shadow: 0 0 0 1000px var(--color-bg) inset;
+  box-shadow: 0 0 0 1000px var(--color-surface) inset;
   transition: background-color 99999s ease-in-out 0s;
 }
 
 .form-input:-webkit-autofill:focus {
   box-shadow:
-    0 0 0 1000px var(--color-bg) inset,
-    0 1px 0 0 var(--color-brand-accent);
+    0 0 0 1000px var(--color-surface) inset,
+    0 0 0 3.5px var(--color-brand-accent-soft);
 }
 
 .form-checkbox {
@@ -1130,10 +1130,10 @@
 .attendance__face-guide {
   position: absolute;
   inset: 14% 26%;
-  border: 2px dashed rgba(0, 226, 242, 0.85);
+  border: 2px dashed var(--color-brand-accent);
   border-radius: 50%;
   pointer-events: none;
-  box-shadow: 0 0 0 999px rgba(15, 17, 21, 0.34);
+  box-shadow: 0 0 0 999px rgba(15, 23, 42, 0.34);
 }
 
 .biometric-panel {

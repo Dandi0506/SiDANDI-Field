@@ -19,9 +19,9 @@ export function readSavedTheme(): FieldTheme {
       }
     }
   } catch {
-    // Fallback to dark theme when storage is restricted
+    // Fallback to Clean Light Enterprise theme when storage is restricted
   }
-  return 'dark';
+  return 'light';
 }
 
 export function applyFieldTheme(theme: FieldTheme): void {
@@ -30,7 +30,7 @@ export function applyFieldTheme(theme: FieldTheme): void {
       document.documentElement.dataset['theme'] = theme;
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', theme === 'light' ? '#F4EFE7' : '#2B2D31');
+        metaTheme.setAttribute('content', theme === 'dark' ? '#0B0F17' : '#F4F6FA');
       }
     }
     if (typeof localStorage !== 'undefined') {

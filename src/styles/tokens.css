@@ -1,64 +1,70 @@
 /* =====================================================================
-   SiDANDI Field — Design Tokens (Selaras dengan SiDANDI Main)
-   Palet 60-30-10: 60% #2B2D31 · 30% #D2C6B4 · 10% #00E2F2
+   SiDANDI Field — Design Tokens (Fluent Flow · Clean Light Enterprise)
+   Selaras 100% dengan SiDANDI Main: #F4F6FA Mica · #FFFFFF Surface · #0F172A CTA · #1D4ED8 Accent
    ===================================================================== */
 
 :root {
-  /* Kanvas Utama Charcoal Slate (#2B2D31) & lapisan tonal */
-  --color-bg: #2B2D31;
-  --color-surface: #24262A;
-  --color-surface-2: #33363C;
-  --color-surface-muted: #26282C;
-  --color-side: #232529;
+  /* Kanvas Utama Light Mica Daylight (#F4F6FA) & lapisan tonal bersih */
+  --color-bg: #F4F6FA;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F8FAFC;
+  --color-surface-muted: #F1F5F9;
+  --color-side: #F8FAFC;
 
-  /* Sandstone Klasik (#D2C6B4) untuk tipografi hangat, label & pemisah */
-  --color-sand: #D2C6B4;
-  --color-text: #F3EFE8;
-  --color-text-muted: #D2C6B4;
-  --color-text-subtle: rgba(210, 198, 180, 0.72);
-  --color-border: rgba(210, 198, 180, 0.14);
-  --color-border-strong: rgba(210, 198, 180, 0.28);
-  --color-input-line: rgba(210, 198, 180, 0.34);
-  --color-hover: rgba(210, 198, 180, 0.075);
+  /* Tipografi & hairline lembut tanpa kotak kaku */
+  --color-sand: #CBD5E1;
+  --color-text: #0F172A;
+  --color-text-muted: #64748B;
+  --color-text-subtle: #94A3B8;
+  --color-border: rgba(15, 23, 42, 0.075);
+  --color-border-strong: rgba(15, 23, 42, 0.15);
+  --color-input-bg: rgba(15, 23, 42, 0.042);
+  --color-input-line: rgba(15, 23, 42, 0.18);
+  --color-hover: rgba(15, 23, 42, 0.04);
 
-  /* Electric Cyan (#00E2F2) untuk aksi utama & fokus */
-  --color-brand: #232529;
-  --color-brand-accent: #00E2F2;
-  --color-brand-accent-hover: #24EEFC;
-  --color-brand-accent-ink: #14171A;
-  --color-brand-accent-soft: rgba(0, 226, 242, 0.11);
-  --color-brand-accent-bd: rgba(0, 226, 242, 0.34);
-  --color-glow: rgba(0, 226, 242, 0.22);
+  /* Fokus Korporat (#1D4ED8) + Primary CTA Obsidian (#0F172A) */
+  --color-brand: #F8FAFC;
+  --color-brand-accent: #1D4ED8;
+  --color-brand-accent-hover: #1E40AF;
+  --color-brand-accent-ink: #FFFFFF;
+  --color-brand-accent-soft: rgba(29, 78, 216, 0.088);
+  --color-brand-accent-bd: rgba(29, 78, 216, 0.24);
+  --color-glow: rgba(29, 78, 216, 0.18);
+
+  --color-cta: #0F172A;
+  --color-cta-hover: #1E293B;
+  --color-cta-ink: #FFFFFF;
 
   /* Semantik status kontras tinggi selaras SiDANDI Main */
-  --color-ok-bg: rgba(34, 197, 94, 0.16);
-  --color-ok-bd: rgba(74, 222, 128, 0.42);
-  --color-ok-text: #4ADE80;
+  --color-ok-bg: rgba(16, 185, 129, 0.10);
+  --color-ok-bd: rgba(16, 185, 129, 0.28);
+  --color-ok-text: #059669;
 
-  --color-warn-bg: rgba(245, 158, 11, 0.14);
-  --color-warn-bd: rgba(251, 191, 36, 0.36);
-  --color-warn-text: #FBBF24;
+  --color-warn-bg: rgba(245, 158, 11, 0.11);
+  --color-warn-bd: rgba(245, 158, 11, 0.30);
+  --color-warn-text: #D97706;
 
-  --color-err-bg: rgba(239, 68, 68, 0.16);
-  --color-err-bd: rgba(248, 113, 113, 0.38);
-  --color-err-text: #F87171;
+  --color-err-bg: rgba(239, 68, 68, 0.09);
+  --color-err-bd: rgba(239, 68, 68, 0.26);
+  --color-err-text: #DC2626;
   --color-err-solid: #DC2626;
   --color-err-solid-hover: #B91C1C;
 
-  --color-info-bg: rgba(0, 226, 242, 0.11);
-  --color-info-bd: rgba(0, 226, 242, 0.30);
-  --color-info-text: #00E2F2;
+  --color-info-bg: rgba(29, 78, 216, 0.088);
+  --color-info-bd: rgba(29, 78, 216, 0.24);
+  --color-info-text: #1D4ED8;
 
-  /* Elevasi & ambient wash */
-  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.20);
-  --elev-2: 0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.24);
+  /* Elevasi berlapis halus & ambient daylight wash */
+  --elev-1: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 14px -4px rgba(15, 23, 42, 0.05);
+  --elev-2: 0 6px 16px rgba(15, 23, 42, 0.05), 0 18px 42px -12px rgba(15, 23, 42, 0.12);
   --mica-wash:
-    radial-gradient(860px 460px at 96% -8%, rgba(0, 226, 242, 0.055), transparent 62%),
-    radial-gradient(740px 480px at 4% 106%, rgba(210, 198, 180, 0.06), transparent 62%);
+    radial-gradient(840px 420px at 90% -10%, rgba(29, 78, 216, 0.048), transparent 65%),
+    radial-gradient(680px 380px at 5% 40%, rgba(14, 165, 233, 0.032), transparent 60%);
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 0.875rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1rem;
   --radius-pill: 9999px;
 
   --space-1: 0.25rem;
@@ -74,51 +80,57 @@
   --font-mono: 'Cascadia Code', Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Mode Terang selaras SiDANDI Main (:root[data-theme="light"]) */
-:root[data-theme='light'] {
-  --color-bg: #F4EFE7;
-  --color-surface: #FAF7F2;
-  --color-surface-2: #EAE2D6;
-  --color-surface-muted: #EFE8DD;
-  --color-side: #ECE5DA;
+/* Mode Gelap Opsional: Refined Dark Studio (selaras SiDANDI Main :root[data-theme="dark"]) */
+:root[data-theme='dark'] {
+  --color-bg: #0B0F17;
+  --color-surface: #131926;
+  --color-surface-2: #0F1521;
+  --color-surface-muted: #161E2E;
+  --color-side: #0F1521;
 
-  --color-text: #2B2D31;
-  --color-text-muted: #686259;
-  --color-text-subtle: rgba(43, 45, 49, 0.62);
-  --color-border: rgba(43, 45, 49, 0.12);
-  --color-border-strong: rgba(43, 45, 49, 0.24);
-  --color-input-line: rgba(43, 45, 49, 0.30);
-  --color-hover: rgba(43, 45, 49, 0.05);
+  --color-sand: #475569;
+  --color-text: #F8FAFC;
+  --color-text-muted: #94A3B8;
+  --color-text-subtle: #64748B;
+  --color-border: rgba(255, 255, 255, 0.075);
+  --color-border-strong: rgba(255, 255, 255, 0.15);
+  --color-input-bg: rgba(255, 255, 255, 0.055);
+  --color-input-line: rgba(255, 255, 255, 0.20);
+  --color-hover: rgba(255, 255, 255, 0.045);
 
-  --color-brand: #ECE5DA;
-  --color-brand-accent: #0097A7;
-  --color-brand-accent-hover: #00838F;
-  --color-brand-accent-ink: #FFFFFF;
-  --color-brand-accent-soft: rgba(0, 151, 167, 0.10);
-  --color-brand-accent-bd: rgba(0, 151, 167, 0.32);
-  --color-glow: rgba(0, 151, 167, 0.20);
+  --color-brand: #0F1521;
+  --color-brand-accent: #60A5FA;
+  --color-brand-accent-hover: #3B82F6;
+  --color-brand-accent-ink: #0B0F17;
+  --color-brand-accent-soft: rgba(96, 165, 250, 0.15);
+  --color-brand-accent-bd: rgba(96, 165, 250, 0.34);
+  --color-glow: rgba(96, 165, 250, 0.24);
 
-  --color-ok-bg: #ECFDF3;
-  --color-ok-bd: #A7F3D0;
-  --color-ok-text: #0E7A3E;
+  --color-cta: #F8FAFC;
+  --color-cta-hover: #E2E8F0;
+  --color-cta-ink: #0F172A;
 
-  --color-warn-bg: #FFFBEB;
-  --color-warn-bd: #FDE68A;
-  --color-warn-text: #A15C07;
+  --color-ok-bg: rgba(52, 211, 153, 0.14);
+  --color-ok-bd: rgba(52, 211, 153, 0.34);
+  --color-ok-text: #34D399;
 
-  --color-err-bg: #FEF2F2;
-  --color-err-bd: #FECACA;
-  --color-err-text: #C42B1C;
+  --color-warn-bg: rgba(251, 191, 36, 0.14);
+  --color-warn-bd: rgba(251, 191, 36, 0.34);
+  --color-warn-text: #FBBF24;
+
+  --color-err-bg: rgba(248, 113, 113, 0.14);
+  --color-err-bd: rgba(248, 113, 113, 0.34);
+  --color-err-text: #F87171;
   --color-err-solid: #DC2626;
   --color-err-solid-hover: #B91C1C;
 
-  --color-info-bg: rgba(0, 151, 167, 0.10);
-  --color-info-bd: rgba(0, 151, 167, 0.28);
-  --color-info-text: #007B88;
+  --color-info-bg: rgba(96, 165, 250, 0.15);
+  --color-info-bd: rgba(96, 165, 250, 0.34);
+  --color-info-text: #60A5FA;
 
-  --elev-1: 0 1px 2px rgba(43, 45, 49, 0.06);
-  --elev-2: 0 12px 28px rgba(43, 45, 49, 0.14), 0 2px 6px rgba(43, 45, 49, 0.06);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 18px -6px rgba(0, 0, 0, 0.38);
+  --elev-2: 0 12px 36px -6px rgba(0, 0, 0, 0.55);
   --mica-wash:
-    radial-gradient(840px 460px at 96% -8%, rgba(0, 226, 242, 0.08), transparent 60%),
-    radial-gradient(720px 460px at 6% 106%, rgba(210, 198, 180, 0.28), transparent 62%);
+    radial-gradient(840px 420px at 90% -10%, rgba(59, 130, 246, 0.08), transparent 65%),
+    radial-gradient(680px 380px at 5% 40%, rgba(16, 185, 129, 0.045), transparent 60%);
 }

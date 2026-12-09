@@ -8,8 +8,8 @@
   "scope": "/field/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#2B2D31",
-  "background_color": "#2B2D31",
+  "theme_color": "#F4F6FA",
+  "background_color": "#F4F6FA",
   "categories": ["business", "productivity"],
   "icons": [
     {
