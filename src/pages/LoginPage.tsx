@@ -216,7 +216,10 @@ export function LoginPage({
         <div className="auth-brand">
           <img src="/field/icons/logo-mark.svg" alt="Logo SiDANDI" className="auth-brand__logo" />
           <div className="auth-brand__meta">
-            <p className="auth-brand__name">SiDANDI Field</p>
+            <div className="auth-brand__name-row">
+              <p className="auth-brand__name">SiDANDI</p>
+              <span className="auth-brand__badge">Field</span>
+            </div>
             <p className="auth-brand__sub">Absensi &amp; Aktivitas Lapangan</p>
           </div>
           <button

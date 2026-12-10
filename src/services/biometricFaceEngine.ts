@@ -66,18 +66,20 @@ function getNoseTip(positions: ReadonlyArray<LandmarkPoint>): LandmarkPoint | nu
 }
 
 function captureSnapshotDataUrl(video: HTMLVideoElement): string {
-  const maxWidth = 640;
-  const scale = Math.min(1, maxWidth / video.videoWidth);
-  const width = Math.max(1, Math.round(video.videoWidth * scale));
-  const height = Math.max(1, Math.round(video.videoHeight * scale));
+  const side = Math.min(video.videoWidth, video.videoHeight);
+  const sx = Math.floor((video.videoWidth - side) / 2);
+  const sy = Math.floor((video.videoHeight - side) / 2);
+  const size = Math.max(1, Math.min(640, side));
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Gagal membaca frame gambar dari kamera.');
   }
-  ctx.drawImage(video, 0, 0, width, height);
+  ctx.translate(size, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size);
   return canvas.toDataURL('image/jpeg', 0.8);
 }
 
