@@ -1411,13 +1411,17 @@
   scrollbar-width: thin;
 }
 
-.card--primary > .btn--block:last-child,
+.card--primary:has(.attendance__action-panel) {
+  overflow: hidden;
+}
+
 .card--primary > .attendance__action-panel {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .card--primary > .btn--block:last-child {
@@ -1427,23 +1431,26 @@
 
 .attendance__action-panel > .attendance__camera-box,
 .attendance__action-panel > .attendance__bypass-box {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 .attendance__action-panel > .btn--primary.btn--block,
 .attendance__action-panel > .attendance__submit {
-  margin-top: auto;
-  min-height: 2.85rem;
+  flex: 0 0 auto;
+  margin-top: 0;
+  min-height: 2.75rem;
 }
 
 /* Daftar / riwayat sekunder: padat di bawah, hanya scroll internal bila item banyak */
 .card--tail {
-  flex: 0 1 28%;
+  flex: 0 1 24%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1458,19 +1465,31 @@
   padding-right: 2px;
 }
 
-/* Kamera & Foto Persegi 1:1 besar & penuh, adaptif di setiap tinggi layar HP */
+/* Kamera & Foto Persegi 1:1 mengisi tepat sisa ruang vertikal (0 overflow, 0 nabrak tab/tombol) */
 .camera-stage,
 .attendance__viewport {
-  width: min(100%, 44dvh, 23rem);
-  max-width: 23rem;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  width: auto;
+  max-width: 100%;
   aspect-ratio: 1 / 1;
   margin-inline: auto;
-  flex-shrink: 0;
+}
+
+.attendance__camera-box > .action-grid,
+.attendance__camera-box > .banner,
+.attendance__camera-box > .attendance__hint {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.attendance__bypass-box > * {
+  width: 100%;
 }
 
 .camera-stage {
-  min-height: 0;
-  padding: clamp(0.9rem, 2.4vh, 1.5rem) var(--space-4);
+  padding: clamp(0.65rem, 1.8vh, 1.25rem) var(--space-3);
 }
 
 /* KPI Beranda lebih penuh & tegas (hilangkan ruang kosong di tengah kartu), tetap ringkas di halaman Absensi */
@@ -1500,12 +1519,8 @@
 }
 
 @media (max-height: 700px) {
-  .camera-stage,
-  .attendance__viewport {
-    width: min(100%, 38dvh, 18rem);
-  }
   .card--tail {
-    flex: 0 1 22%;
+    flex: 0 1 20%;
   }
 }
 
@@ -1513,11 +1528,6 @@
   .field-shell__main {
     max-width: 52rem;
     padding: var(--space-4) var(--space-5);
-  }
-  .camera-stage,
-  .attendance__viewport {
-    width: min(100%, 46dvh, 24rem);
-    max-width: 24rem;
   }
 }
 
