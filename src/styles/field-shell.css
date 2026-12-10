@@ -1400,20 +1400,50 @@
   padding: clamp(0.6rem, 1.3vh, 0.82rem) 0.95rem;
 }
 
-/* Fitur utama mendapat ruang >= 55% layar secara responsif */
+/* Fitur utama mendapat ruang >= 55% layar secara responsif tanpa blank space kosong */
 .card--primary {
-  flex: 1 1 58%;
+  flex: 1 1 60%;
   min-height: 55%;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
+.card--primary > .btn--block:last-child,
+.card--primary > .attendance__action-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.card--primary > .btn--block:last-child {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+
+.attendance__action-panel > .attendance__camera-box,
+.attendance__action-panel > .attendance__bypass-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.attendance__action-panel > .btn--primary.btn--block,
+.attendance__action-panel > .attendance__submit {
+  margin-top: auto;
+  min-height: 2.85rem;
+}
+
 /* Daftar / riwayat sekunder: padat di bawah, hanya scroll internal bila item banyak */
 .card--tail {
-  flex: 0 1 26%;
+  flex: 0 1 28%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1428,11 +1458,11 @@
   padding-right: 2px;
 }
 
-/* Kamera & Foto Persegi 1:1 adaptif terhadap tinggi layar HP (SE 640px - Pro Max 932px) */
+/* Kamera & Foto Persegi 1:1 besar & penuh, adaptif di setiap tinggi layar HP */
 .camera-stage,
 .attendance__viewport {
-  width: min(100%, 34dvh, 19rem);
-  max-width: 19rem;
+  width: min(100%, 44dvh, 23rem);
+  max-width: 23rem;
   aspect-ratio: 1 / 1;
   margin-inline: auto;
   flex-shrink: 0;
@@ -1440,30 +1470,39 @@
 
 .camera-stage {
   min-height: 0;
-  padding: clamp(0.75rem, 2vh, 1.25rem) var(--space-3);
+  padding: clamp(0.9rem, 2.4vh, 1.5rem) var(--space-4);
 }
 
-/* Padatkan ritme KPI & baris profil agar 100% muat 1 layar */
+/* KPI Beranda lebih penuh & tegas (hilangkan ruang kosong di tengah kartu), tetap ringkas di halaman Absensi */
+.card--primary:not(:has(.attendance__action-panel)) > .today-kpi-grid {
+  flex: 1;
+  align-items: stretch;
+}
+
 .today-kpi {
-  padding: clamp(0.55rem, 1.4vh, 0.85rem) 0.75rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(0.75rem, 2vh, 1.15rem) 0.9rem;
 }
 
 .today-kpi__value {
-  font-size: clamp(1.15rem, 3.2vw, 1.45rem);
+  font-size: clamp(1.35rem, 4.4vw, 1.85rem);
+  line-height: 1.15;
 }
 
 .kv-row {
-  padding: clamp(0.42rem, 1vh, 0.62rem) 0;
+  padding: clamp(0.45rem, 1.1vh, 0.65rem) 0;
 }
 
 .history-row {
-  padding: clamp(0.38rem, 0.9vh, 0.55rem) 0;
+  padding: clamp(0.4rem, 0.95vh, 0.58rem) 0;
 }
 
 @media (max-height: 700px) {
   .camera-stage,
   .attendance__viewport {
-    width: min(100%, 30dvh, 15.5rem);
+    width: min(100%, 38dvh, 18rem);
   }
   .card--tail {
     flex: 0 1 22%;
@@ -1472,12 +1511,13 @@
 
 @media (min-width: 768px) {
   .field-shell__main {
+    max-width: 52rem;
     padding: var(--space-4) var(--space-5);
   }
   .camera-stage,
   .attendance__viewport {
-    width: min(100%, 38dvh, 21rem);
-    max-width: 21rem;
+    width: min(100%, 46dvh, 24rem);
+    max-width: 24rem;
   }
 }
 
