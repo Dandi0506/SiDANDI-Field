@@ -587,7 +587,7 @@ export function AttendanceSection({
 
   return (
     <div className="page-stack">
-      <section className="card" aria-label="Status dan pencatatan hari ini">
+      <section className="card card--primary" aria-label="Status dan pencatatan hari ini">
         <div className="today-kpi-grid">
           <div className="today-kpi">
             <span className="today-kpi__label">Masuk ({tzLabel})</span>
@@ -756,7 +756,7 @@ export function AttendanceSection({
                   <div className="empty-state">
                     <p className="empty-state__title">Wajah belum didaftarkan</p>
                     <p className="empty-state__desc">
-                      Daftarkan wajah Anda sekali di Profil untuk absen cepat, atau pindah ke tab
+                      Aktifkan verifikasi wajah di Profil untuk absen lebih cepat, atau gunakan tab
                       Foto.
                     </p>
                     {onNavigateProfile ? (
@@ -789,7 +789,7 @@ export function AttendanceSection({
                       </div>
                     ) : (
                       <p className="attendance__hint">
-                        Arahkan wajah ke bingkai, tekan Pindai, lalu kedipkan mata perlahan.
+                        Posisikan wajah di tengah, ketuk Pindai, lalu kedipkan mata perlahan.
                       </p>
                     )}
                     <div className="action-grid">
@@ -1007,7 +1007,7 @@ export function AttendanceSection({
         )}
       </section>
 
-      <section className="card" aria-labelledby="attendance-history-heading">
+      <section className="card card--tail" aria-labelledby="attendance-history-heading">
         <div className="section-head">
           <h2 id="attendance-history-heading" className="card__title">
             Riwayat

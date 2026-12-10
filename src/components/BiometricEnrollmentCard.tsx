@@ -15,12 +15,17 @@ export interface BiometricEnrollmentCardProps {
   readonly hasEmployee: boolean;
 }
 
+// Cache ringan per-sesi agar pindah tab ke Profil tidak flicker "Belum terdaftar" -> "Terdaftar"
+let cachedBiometricStatus: BiometricStatusSnapshot | null = null;
+
 export function BiometricEnrollmentCard({
   isOnline,
   hasEmployee,
 }: BiometricEnrollmentCardProps) {
-  const [status, setStatus] = useState<BiometricStatusSnapshot | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [status, setStatus] = useState<BiometricStatusSnapshot | null>(() => cachedBiometricStatus);
+  const [loadingStatus, setLoadingStatus] = useState<boolean>(
+    () => Boolean(hasEmployee && isOnline && cachedBiometricStatus === null),
+  );
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [consentChecked, setConsentChecked] = useState(false);
@@ -69,6 +74,7 @@ export function BiometricEnrollmentCard({
     setStatusError(null);
     try {
       const snap = await fetchBiometricStatus();
+      cachedBiometricStatus = snap;
       setStatus(snap);
     } catch (err) {
       setStatusError(
@@ -86,10 +92,15 @@ export function BiometricEnrollmentCard({
     let active = true;
     fetchBiometricStatus()
       .then((snap) => {
-        if (active) setStatus(snap);
+        if (!active) return;
+        cachedBiometricStatus = snap;
+        setStatus(snap);
       })
       .catch(() => {
         // Offline / transient network errors are handled via action state
+      })
+      .finally(() => {
+        if (active) setLoadingStatus(false);
       });
     return () => {
       active = false;
@@ -176,18 +187,26 @@ export function BiometricEnrollmentCard({
     return null;
   }
 
+  const isInitialPending = hasEmployee && isOnline && loadingStatus && status === null;
+
   return (
-    <section className="card" aria-labelledby="biometric-enroll-heading">
+    <section className="card card--compact" aria-labelledby="biometric-enroll-heading">
       <div className="section-head">
         <h2 id="biometric-enroll-heading" className="card__title">
           Verifikasi Wajah
         </h2>
         <span className="inline-status">
           <span
-            className={status?.enrolled ? 'status-dot status-dot--ok' : 'status-dot status-dot--warn'}
+            className={
+              isInitialPending
+                ? 'status-dot'
+                : status?.enrolled
+                  ? 'status-dot status-dot--ok'
+                  : 'status-dot status-dot--warn'
+            }
             aria-hidden="true"
           />
-          {loadingStatus
+          {isInitialPending
             ? 'Memeriksa…'
             : status?.enrolled
               ? `Terdaftar (${status.enrolledAt ? formatReadableDateId(status.enrolledAt.slice(0, 10)) : 'Aktif'})`
@@ -196,9 +215,11 @@ export function BiometricEnrollmentCard({
       </div>
 
       <p className="card__desc">
-        {status?.enrolled
-          ? 'Digunakan untuk verifikasi otomatis saat Absen Masuk maupun Absen Pulang.'
-          : 'Daftarkan wajah sekali agar Anda bisa absen lebih cepat tanpa unggah selfie manual.'}
+        {isInitialPending
+          ? 'Memuat status verifikasi wajah Anda…'
+          : status?.enrolled
+            ? 'Aktif untuk verifikasi otomatis saat Absen Masuk maupun Absen Pulang.'
+            : 'Daftarkan wajah sekali agar absen lebih cepat tanpa unggah selfie manual.'}
       </p>
 
       {statusError ? (
@@ -211,7 +232,7 @@ export function BiometricEnrollmentCard({
         <p className="card__eyebrow">
           Pendaftaran wajah hanya dapat dilakukan saat terhubung ke internet.
         </p>
-      ) : (
+      ) : isInitialPending ? null : (
         <div className="biometric-panel">
           {!cameraActive && !status?.enrolled ? (
             <label className="biometric-check-row">
@@ -221,8 +242,7 @@ export function BiometricEnrollmentCard({
                 onChange={(e) => setConsentChecked(e.target.checked)}
               />
               <span>
-                Saya menyetujui penyimpanan pola wajah secara aman di SiDANDI untuk keperluan
-                verifikasi kehadiran.
+                Setuju penyimpanan pola wajah secara aman untuk verifikasi kehadiran.
               </span>
             </label>
           ) : null}
@@ -245,7 +265,7 @@ export function BiometricEnrollmentCard({
                 </div>
               ) : (
                 <p className="attendance__hint">
-                  Posisikan wajah di dalam bingkai, tekan Pindai, lalu kedipkan mata atau toleh sedikit.
+                  Posisikan wajah di bingkai, tekan Pindai, lalu kedipkan mata sedikit.
                 </p>
               )}
               <div className="action-grid">
@@ -289,17 +309,12 @@ export function BiometricEnrollmentCard({
           ) : (
             <button
               type="button"
-              className="camera-stage"
+              className="btn btn--primary btn--block"
               disabled={scanning}
               onClick={() => void handleOpenCamera()}
             >
-              <span className="camera-stage__icon">
-                <IconFaceScan size={26} />
-              </span>
-              <span className="camera-stage__title">Daftarkan Wajah Sekarang</span>
-              <span className="camera-stage__hint">
-                Centang persetujuan di atas lalu ketuk untuk membuka kamera
-              </span>
+              <IconFaceScan size={16} />
+              Daftarkan Wajah Sekarang
             </button>
           )}
 

@@ -8,7 +8,7 @@ export function OfflineBanner({ isOnline }: OfflineBannerProps) {
   return (
     <div className="banner banner--warn" role="status" aria-live="polite">
       <span>
-        Sedang offline — absensi tetap tersimpan di HP dan terkirim saat sinyal kembali.
+        Tanpa sinyal — absensi tersimpan aman di perangkat dan otomatis terkirim saat online.
       </span>
     </div>
   );

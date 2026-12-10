@@ -71,7 +71,7 @@ export function CheckInPage({
 
   return (
     <div className="page-stack">
-      <section className="card" aria-labelledby="checkin-page-heading">
+      <section className="card card--compact" aria-labelledby="checkin-page-heading">
         <div className="checkin-hero__row">
           <h2 id="checkin-page-heading" className="card__title">
             {selectedAssignment.project_name}

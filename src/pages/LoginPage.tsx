@@ -249,7 +249,7 @@ export function LoginPage({
           <p className="card__desc">
             {is2faStep
               ? challenge.message
-              : 'Gunakan akun SiDANDI yang diberikan admin Anda.'}
+              : 'Masuk dengan akun SiDANDI dari kantor Anda.'}
           </p>
         </div>
 
@@ -328,7 +328,7 @@ export function LoginPage({
             <>
               <div className="form-field">
                 <label className="form-label" htmlFor="field-totp">
-                  Kode Authenticator (6 digit)
+                  Kode Keamanan (6 digit)
                 </label>
                 <input
                   id="field-totp"

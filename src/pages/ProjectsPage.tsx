@@ -72,7 +72,7 @@ export function ProjectsPage({
 
   return (
     <div className="page-stack">
-      <section className="card" aria-labelledby="projects-heading">
+      <section className="card card--primary" aria-labelledby="projects-heading">
         <div className="section-head">
           <h2 id="projects-heading" className="card__title">
             Proyek Aktif ({assignments.length})

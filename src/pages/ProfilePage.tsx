@@ -71,7 +71,7 @@ export function ProfilePage({
 
   return (
     <div className="page-stack">
-      <section className="card" aria-labelledby="profile-heading">
+      <section className="card card--primary" aria-labelledby="profile-heading">
         <div className="card__head-row">
           <div className="hero-greeting">
             <div className="profile-avatar" aria-hidden="true">
@@ -149,7 +149,7 @@ export function ProfilePage({
         hasEmployee={Boolean(identity && identity.employeeId !== null)}
       />
 
-      <section className="card">
+      <section className="card card--compact">
         {notice ? (
           <div className="banner banner--warn attendance__spacer" role="status">
             {notice}

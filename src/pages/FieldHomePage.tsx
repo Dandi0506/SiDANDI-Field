@@ -190,7 +190,7 @@ export function FieldHomePage({
 
   return (
     <div className="page-stack">
-      <section className="card" aria-labelledby="home-welcome-heading">
+      <section className="card card--compact" aria-labelledby="home-welcome-heading">
         <div className="hero-greeting">
           <div className="profile-avatar" aria-hidden="true">
             {getInitials(displayName)}
@@ -249,7 +249,7 @@ export function FieldHomePage({
       {selectedAssignment && !summaryReady ? (
         <HomeTodaySkeleton />
       ) : selectedAssignment ? (
-        <section className="card" aria-labelledby="home-today-heading">
+        <section className="card card--primary" aria-labelledby="home-today-heading">
           <div className="section-head">
             <h2 id="home-today-heading" className="card__title">
               Hari Ini · {summary?.workDate ? formatReadableDateId(summary.workDate) : '—'}
@@ -377,7 +377,7 @@ export function FieldHomePage({
       ) : null}
 
       {selectedAssignment && summaryReady && recentHistory.length > 0 ? (
-        <section className="card" aria-labelledby="home-history-heading">
+        <section className="card card--tail" aria-labelledby="home-history-heading">
           <div className="section-head">
             <h2 id="home-history-heading" className="card__title">
               Riwayat Terbaru
