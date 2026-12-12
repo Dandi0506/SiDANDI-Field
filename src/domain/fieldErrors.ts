@@ -54,6 +54,12 @@ const KNOWN_ERROR_UX: Readonly<Record<string, Omit<FieldErrorUx, 'code'>>> = {
     guidance: 'Catatan absensi offline yang tersimpan di perangkat ini tetap aman.',
     retryable: false,
   },
+  TWO_FA_SETUP_REQUIRED: {
+    title: 'Aktifkan Verifikasi 2 Langkah',
+    message: 'Akun Anda diwajibkan mengaktifkan Verifikasi 2 Langkah sebelum melanjutkan.',
+    guidance: 'Selesaikan aktivasi 2FA di layar pengaturan untuk membuka penuh fitur SiDANDI Field.',
+    retryable: false,
+  },
   UNSAFE_RETRY_SKIPPED: {
     title: 'Sesi Baru Diperbarui',
     message: 'Sesi Anda baru saja diperbarui saat pengiriman foto.',

@@ -1,14 +1,16 @@
 import type {
   AuthBoundarySnapshot,
   AuthBoundaryStatus,
+  AuthSessionScope,
   AuthSessionUser,
 } from '../types/runtime.ts';
 
 export interface AccessSessionPayload {
   readonly accessToken: string;
-  readonly accessExpiresAt: string;
+  readonly accessExpiresAt: string | null;
   readonly user: AuthSessionUser;
   readonly requires2faSetup?: boolean;
+  readonly scope?: AuthSessionScope;
 }
 
 export interface AccessTokenReadOptions {
@@ -36,6 +38,7 @@ export class InMemoryTokenStore {
   private status: AuthBoundaryStatus = 'idle';
   private user: AuthSessionUser | null = null;
   private requires2faSetup = false;
+  private scope: AuthSessionScope = 'full';
   private lastError: string | null = null;
   private readonly listeners = new Set<Listener>();
   private snapshot: AuthBoundarySnapshot;
@@ -52,6 +55,7 @@ export class InMemoryTokenStore {
       accessExpiresAt: this.accessExpiresAtIso,
       user: this.user,
       requires2faSetup: this.requires2faSetup,
+      scope: this.scope,
       lastError: this.lastError,
     };
   }
@@ -65,31 +69,49 @@ export class InMemoryTokenStore {
 
   setSession(payload: AccessSessionPayload): void {
     const cleanToken = payload.accessToken.trim();
-    const expMs = Date.parse(payload.accessExpiresAt);
+    const isSetupOnly =
+      payload.scope === '2fa_setup_only' || payload.requires2faSetup === true;
+    const rawExp = typeof payload.accessExpiresAt === 'string' ? payload.accessExpiresAt.trim() : '';
+    const expMs = rawExp ? Date.parse(rawExp) : Number.NaN;
     if (!cleanToken) {
       throw new Error('Access token tidak boleh kosong.');
     }
-    if (!Number.isFinite(expMs)) {
+    if (!isSetupOnly && !Number.isFinite(expMs)) {
       throw new Error('accessExpiresAt harus berupa timestamp ISO-8601 yang valid.');
     }
 
     this.accessToken = cleanToken;
-    this.accessExpiresAtIso = new Date(expMs).toISOString();
-    this.accessExpiresAtMs = expMs;
+    this.accessExpiresAtIso = Number.isFinite(expMs) ? new Date(expMs).toISOString() : null;
+    this.accessExpiresAtMs = Number.isFinite(expMs) ? expMs : null;
     this.user = {
       username: payload.user.username,
       role: payload.user.role,
       namaLengkap: payload.user.namaLengkap,
     };
-    this.requires2faSetup = payload.requires2faSetup === true;
+    this.requires2faSetup = isSetupOnly;
+    this.scope = payload.scope ?? (isSetupOnly ? '2fa_setup_only' : 'full');
     this.status = 'authenticated';
     this.lastError = null;
     this.commit();
   }
 
+  require2faSetup(): void {
+    if (this.status !== 'authenticated') return;
+    if (this.requires2faSetup && this.scope === '2fa_setup_only') return;
+    this.requires2faSetup = true;
+    this.scope = '2fa_setup_only';
+    this.commit();
+  }
+
   dismissRequires2faSetup(): void {
-    if (!this.requires2faSetup) return;
+    if (!this.requires2faSetup && this.scope === 'full') return;
+    if (this.accessToken && this.accessExpiresAtMs === null) {
+      const fallbackExp = Date.now() + 15 * 60 * 1000;
+      this.accessExpiresAtMs = fallbackExp;
+      this.accessExpiresAtIso = new Date(fallbackExp).toISOString();
+    }
     this.requires2faSetup = false;
+    this.scope = 'full';
     this.commit();
   }
 
@@ -100,6 +122,7 @@ export class InMemoryTokenStore {
       this.accessExpiresAtMs = null;
       this.user = null;
       this.requires2faSetup = false;
+      this.scope = 'full';
     }
     this.status = status;
     this.lastError = lastError;
@@ -107,7 +130,13 @@ export class InMemoryTokenStore {
   }
 
   isAccessTokenExpired(nowMs: number = Date.now(), leewayMs = 0): boolean {
-    if (!this.accessToken || this.accessExpiresAtMs === null) {
+    if (!this.accessToken) {
+      return true;
+    }
+    if (this.scope === '2fa_setup_only' && this.accessExpiresAtMs === null) {
+      return false;
+    }
+    if (this.accessExpiresAtMs === null) {
       return true;
     }
     return nowMs >= this.accessExpiresAtMs - Math.max(0, leewayMs);
@@ -132,6 +161,7 @@ export class InMemoryTokenStore {
     this.accessExpiresAtMs = null;
     this.user = null;
     this.requires2faSetup = false;
+    this.scope = 'full';
     this.lastError = null;
     this.status = nextStatus;
     this.commit();

@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { clearCachedBiometricStatus } from '../services/biometricService.ts';
 import {
   type FieldContextSnapshot,
   fieldContextStore,
@@ -22,6 +23,7 @@ export function useFieldContext(
       authStatus === 'idle' ||
       authStatus === 'not-connected'
     ) {
+      clearCachedBiometricStatus();
       fieldContextStore.reset();
     }
   }, [authStatus]);

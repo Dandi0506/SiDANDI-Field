@@ -38,6 +38,7 @@ export interface ApiRequestOptions {
   readonly method?: 'GET' | 'HEAD' | 'OPTIONS' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly companyId?: string | null;
   readonly signal?: AbortSignal;
   readonly skipAuth?: boolean;
   readonly skipRefresh?: boolean;
@@ -47,6 +48,35 @@ export interface ApiRequestOptions {
    * Unsafe mutations without idempotency are never automatically replayed.
    */
   readonly idempotent?: boolean;
+}
+
+const TENANT_HEADER_SKIP_PATHS = new Set<string>([
+  '/api/v1/field/me',
+  '/api/v1/field/auth/refresh',
+  '/api/v1/field/auth/logout',
+]);
+
+let activeCompanyIdProvider: (() => string | null) | null = null;
+
+export function setActiveCompanyIdProvider(provider: (() => string | null) | null): void {
+  activeCompanyIdProvider = provider;
+}
+
+function resolveTenantCompanyIdHeader(
+  path: string,
+  explicitCompanyId: string | null | undefined,
+): string | null {
+  const cleanExplicit = typeof explicitCompanyId === 'string' ? explicitCompanyId.trim().toLowerCase() : '';
+  if (cleanExplicit) {
+    return cleanExplicit;
+  }
+  const basePath = path.split('?')[0] ?? path;
+  if (!basePath.startsWith('/api/v1/field/') || TENANT_HEADER_SKIP_PATHS.has(basePath)) {
+    return null;
+  }
+  const provided = activeCompanyIdProvider?.() ?? null;
+  const cleanProvided = typeof provided === 'string' ? provided.trim().toLowerCase() : '';
+  return cleanProvided || null;
 }
 
 export interface RefreshSuccessResult {
@@ -141,7 +171,11 @@ export async function parseApiError(response: Response): Promise<ApiClientError>
 
 function buildFieldHeaders(
   callerHeaders: Readonly<Record<string, string>> | undefined,
-  options: { readonly includeBearer: boolean; readonly hasJsonBody: boolean },
+  options: {
+    readonly includeBearer: boolean;
+    readonly hasJsonBody: boolean;
+    readonly companyId?: string | null;
+  },
 ): Headers {
   const headers = new Headers();
   if (callerHeaders) {
@@ -156,6 +190,9 @@ function buildFieldHeaders(
   headers.set('X-Client-Type', FIELD_CLIENT_TYPE);
   headers.set('X-Device-Id', getOrCreateDeviceId());
   headers.set('X-Requested-With', FIELD_CSRF_HEADER_VALUE);
+  if (options.companyId && !headers.has('X-Company-Id')) {
+    headers.set('X-Company-Id', options.companyId);
+  }
 
   if (options.hasJsonBody && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -203,6 +240,12 @@ interface SessionSyncedMessage {
   readonly user: AuthSessionUser;
 }
 
+interface SessionLoggedOutMessage {
+  readonly type: 'session_logged_out';
+}
+
+type CrossTabSessionMessage = SessionSyncedMessage | SessionLoggedOutMessage;
+
 let syncChannel: BroadcastChannel | null = null;
 
 function ensureCrossTabSyncListener(): void {
@@ -211,9 +254,13 @@ function ensureCrossTabSyncListener(): void {
     const ch = new globalThis.BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
     (ch as unknown as { unref?: () => void }).unref?.();
     ch.onmessage = (event: MessageEvent<unknown>) => {
-      const data = event.data as Partial<SessionSyncedMessage> | null;
+      const data = event.data as Partial<CrossTabSessionMessage> | null;
+      if (!data || typeof data.type !== 'string') return;
+      if (data.type === 'session_logged_out') {
+        tokenStore.clear('unauthenticated');
+        return;
+      }
       if (
-        data &&
         data.type === 'session_refreshed' &&
         typeof data.accessToken === 'string' &&
         typeof data.accessExpiresAt === 'string' &&
@@ -237,7 +284,11 @@ function ensureCrossTabSyncListener(): void {
   }
 }
 
-function broadcastRefreshedSession(msg: SessionSyncedMessage): void {
+export function initCrossTabAuthSync(): void {
+  ensureCrossTabSyncListener();
+}
+
+function postCrossTabSessionMessage(msg: CrossTabSessionMessage): void {
   if (typeof globalThis.BroadcastChannel !== 'function') return;
   try {
     if (syncChannel) {
@@ -251,6 +302,10 @@ function broadcastRefreshedSession(msg: SessionSyncedMessage): void {
   } catch {
     // Ignore broadcast errors
   }
+}
+
+export function broadcastSessionLoggedOut(): void {
+  postCrossTabSessionMessage({ type: 'session_logged_out' });
 }
 
 async function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -355,6 +410,7 @@ async function executeRefreshRequest(): Promise<RefreshResult> {
     const apiErr = await parseApiError(response);
     if (response.status === 401) {
       tokenStore.clear('unauthenticated');
+      broadcastSessionLoggedOut();
       return { ok: false, reason: 'unauthorized', error: apiErr };
     }
     return { ok: false, reason: 'server', error: apiErr };
@@ -449,7 +505,7 @@ export function refreshAccessToken(): Promise<RefreshResult> {
     if (result.ok) {
       const issuedToken = tokenStore.getAccessToken({ leewayMs: 0 });
       if (issuedToken) {
-        broadcastRefreshedSession({
+        postCrossTabSessionMessage({
           type: 'session_refreshed',
           accessToken: issuedToken,
           accessExpiresAt: result.accessExpiresAt,
@@ -500,9 +556,11 @@ async function performRawFetch(
   options: ApiRequestOptions,
 ): Promise<Response> {
   const hasJsonBody = options.body !== undefined;
+  const resolvedCompanyId = resolveTenantCompanyIdHeader(path, options.companyId);
   const headers = buildFieldHeaders(options.headers, {
     includeBearer: options.skipAuth !== true,
     hasJsonBody,
+    companyId: resolvedCompanyId,
   });
 
   const init: RequestInit = {
@@ -580,7 +638,15 @@ export async function apiRequest<TResponse>(
   }
 
   if (!response.ok) {
-    throw await parseApiError(response);
+    const apiErr = await parseApiError(response);
+    if (
+      apiErr.status === 403 &&
+      apiErr.code === 'TWO_FA_SETUP_REQUIRED' &&
+      options.skipAuth !== true
+    ) {
+      tokenStore.require2faSetup();
+    }
+    throw apiErr;
   }
 
   if (response.status === 204) {

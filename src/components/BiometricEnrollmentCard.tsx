@@ -5,6 +5,7 @@ import { verifyAndExtractFaceFromVideo } from '../services/biometricFaceEngine.t
 import {
   enrollBiometricFace,
   fetchBiometricStatus,
+  getCachedBiometricStatus,
   resetBiometricFace,
 } from '../services/biometricService.ts';
 import type { BiometricStatusSnapshot } from '../types/attendance.ts';
@@ -15,16 +16,15 @@ export interface BiometricEnrollmentCardProps {
   readonly hasEmployee: boolean;
 }
 
-// Cache ringan per-sesi agar pindah tab ke Profil tidak flicker "Belum terdaftar" -> "Terdaftar"
-let cachedBiometricStatus: BiometricStatusSnapshot | null = null;
-
 export function BiometricEnrollmentCard({
   isOnline,
   hasEmployee,
 }: BiometricEnrollmentCardProps) {
-  const [status, setStatus] = useState<BiometricStatusSnapshot | null>(() => cachedBiometricStatus);
+  const [status, setStatus] = useState<BiometricStatusSnapshot | null>(() =>
+    getCachedBiometricStatus(),
+  );
   const [loadingStatus, setLoadingStatus] = useState<boolean>(
-    () => Boolean(hasEmployee && isOnline && cachedBiometricStatus === null),
+    () => Boolean(hasEmployee && isOnline && getCachedBiometricStatus() === null),
   );
   const [statusError, setStatusError] = useState<string | null>(null);
 
@@ -74,7 +74,6 @@ export function BiometricEnrollmentCard({
     setStatusError(null);
     try {
       const snap = await fetchBiometricStatus();
-      cachedBiometricStatus = snap;
       setStatus(snap);
     } catch (err) {
       setStatusError(
@@ -93,7 +92,6 @@ export function BiometricEnrollmentCard({
     fetchBiometricStatus()
       .then((snap) => {
         if (!active) return;
-        cachedBiometricStatus = snap;
         setStatus(snap);
       })
       .catch(() => {

@@ -1,56 +1,39 @@
-# SiDANDI Field — Initial Architecture (Phase 0)
+# SiDANDI Field — Production PWA Architecture (Gate AUD-5B)
 
 ## 1. Repository & Deployment Model (`AD-01` / `D-1` / `D-2`)
 
-- **Source Repository:** `D:\SiDANDI-Field` (`https://github.com/Dandi0506/SiDANDI-Field.git`)
-- **Runtime Origin:** Served under `/field/*` on the main SiDANDI origin (single deployment).
-- **Backend / Database / Storage:** Shared with main SiDANDI (`PostgreSQL` + `Cloudflare R2` + existing auth). Zero independent backend, database, or deployment configuration in this repository.
+- **Source Repository:** `https://github.com/Dandi0506/SiDANDI-Field.git`
+- **Runtime Origin:** Served under `/field/*` on the main SiDANDI origin (single deployment via multi-stage Docker build).
+- **Backend / Database / Storage:** Shared with main SiDANDI (`PostgreSQL` + `Cloudflare R2` + auth/2FA endpoints). Zero independent backend or database server in this repository.
 
 ## 2. Directory Responsibilities (`src/`)
 
-| Folder | Responsibility |
-| --- | --- |
-| `src/app/` | Root application shell (`App.tsx`) composing hooks, layout, and pages. |
-| `src/components/` | Pure, reusable mobile-first UI primitives (`AppHeader`, `StatusBadge`, `OfflineBanner`, `InstallPromptBanner`). |
-| `src/pages/` | Top-level screens (`FoundationHomePage`). |
-| `src/features/` | Feature module boundary (`featureRegistry.ts` declares planned slots for `attendance` and `timesheet` without implementing them in Phase 0). |
-| `src/domain/` | Domain constants and value types (`FIELD_APP_INFO`, supported Indonesian timezones `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`). |
-| `src/services/` | Application-level runtime orchestration (`pwaService.ts`, `storageHealthService.ts`). |
-| `src/api/` | Same-origin HTTP boundary (`httpClient.ts`) using `credentials: 'include'`, `cache: 'no-store'`, and in-memory Bearer token injection. No hardcoded/unapproved endpoints. |
-| `src/auth/` | Strictly in-memory access token boundary (`tokenStore.ts`). Never writes tokens to `localStorage`, `sessionStorage`, or IndexedDB. |
-| `src/offline/` | Connectivity monitoring (`networkMonitor.ts`) and typed Service Worker client messaging (`swProtocol.ts`). |
-| `src/storage/` | Native IndexedDB foundation (`indexedDb.ts`, database `sidandi_field_v1`, store `app_metadata`). No business sync queue in Phase 0. |
-| `src/hooks/` | React state/effect bindings for connectivity, SW lifecycle, PWA install prompt, and IndexedDB health. |
-| `src/lib/` | Pure low-level helpers (`basePath.ts` resolving assets safely against `import.meta.env.BASE_URL`). |
-| `src/styles/` | Mobile-first CSS design tokens (`tokens.css`) and global styles (`global.css`), externalized for strict CSP compatibility. |
-| `src/types/` | Shared TypeScript interfaces (`pwa.ts`, `storage.ts`, `runtime.ts`). |
+| Folder | Actual Files (`VERIFIED`) | Responsibility |
+| --- | --- | --- |
+| `src/app/` | `App.tsx`, `router.ts`, `navItems.ts` | Root shell, `2fa_setup_only` gate (`TwoFactorSetupGate`), strict `/field/*` History API router, conditional bottom nav (4..7 tabs depending on Operator / Supervisor / Office Admin roles). |
+| `src/pages/` | `FieldHomePage.tsx`, `CheckInPage.tsx`, `ProjectsPage.tsx`, `TeamEntryPage.tsx`, `SupervisorReviewPage.tsx`, `AdminHrPage.tsx`, `ProfilePage.tsx`, `LoginPage.tsx`, `NotFoundPage.tsx` | Mobile-first views including biometric check-in (`100dvh` per `OOD-FIELD-SCROLL-MODEL = Option A`), team entry (`FE-2`), supervisor review (`FE-3`), Admin/HR `/summary` & `/reopen` (`FE-4`), and profile/biometric reset. |
+| `src/components/` | `AppHeader.tsx`, `AttendanceSection.tsx`, `BiometricEnrollmentCard.tsx`, `FieldIcons.tsx`, `FieldSkeletons.tsx`, `InstallPromptBanner.tsx`, `MobileNavShell.tsx`, `OfflineBanner.tsx`, `OfflineQueueFallbackPanel.tsx`, `StatusBadge.tsx`, `SupervisorCorrectionCard.tsx`, `SupervisorReviewCard.tsx`, `TwoFactorSetupGate.tsx` | Reusable Strict-CSP UI components (`>= 44x44px` touch targets), camera/biometric capture, offline queue recovery panels, and mandatory 2FA TOTP enrollment gate. |
+| `src/domain/` | `attendanceState.ts`, `environment.ts`, `fieldErrors.ts` | Pure state derivation, history grouping, duplicate-action offline guards, timezone helpers, and 1-to-1 Indonesian backend error UX mapping. |
+| `src/services/` | `attendanceService.ts`, `authService.ts`, `biometricFaceEngine.ts`, `biometricService.ts`, `fieldContextStore.ts`, `fieldDataService.ts`, `fieldWorkflowService.ts`, `pwaService.ts` | Same-origin API clients with pre-flight `ensureFreshAccessToken()` on non-idempotent mutations, JPEG/WebP MIME + magic-byte validation (`validateAndNormalizeMediaBase64`), local `@vladmandic/face-api` models under `/field/models/`, and `/reopen` + `/summary` clients. |
+| `src/api/` | `httpClient.ts` | Same-origin HTTP boundary (`credentials: 'include'`, `cache: 'no-store'`), `X-Client-Type`, `X-Device-Id`, `X-Requested-With: SiDANDI-Field`, consistent `X-Company-Id` (`OOD-FIELD-TENANT-HEADER`), single-flight cross-tab refresh, logout broadcast, and `403 TWO_FA_SETUP_REQUIRED` handling. |
+| `src/auth/` | `tokenStore.ts`, `trustedDevice.ts`, `deviceId.ts`, `loginErrors.ts`, `useAuthSession.ts` | Strictly in-memory access token boundary (including `scope: 'full' | '2fa_setup_only'`), per-user isolated `deviceToken` helper, UUID `deviceId`. |
+| `src/offline/` | `networkMonitor.ts`, `swProtocol.ts`, `syncCoordinator.ts` | Connectivity monitoring, SW messaging, and cross-tab manual offline sync lock (`navigator.locks` + `localStorage` lease fallback + `BroadcastChannel`, `OOD-FIELD-OFFLINE-SYNC = Option B`). |
+| `src/storage/` | `indexedDb.ts` | Native IndexedDB `sidandi_field_v1` schema v2 (`app_metadata`, `offline_attendance_queue`). Never stores access tokens or raw facial images/templates. |
+| `src/hooks/` | `useFieldContext.ts`, `useOnlineStatus.ts`, `usePwaInstall.ts`, `useServiceWorker.ts` | React hooks for field identity/assignment context, connectivity, PWA install, and Service Worker lifecycle. |
+| `src/lib/` | `basePath.ts`, `theme.ts` | Base-path resolution (`import.meta.env.BASE_URL`) and light/dark theme persistence. |
+| `src/styles/` | `tokens.css`, `global.css`, `field-shell.css` | Externalized design-system stylesheets complying with Strict CSP (zero inline styles). |
+| `src/types/` | `attendance.ts`, `field.ts`, `pwa.ts`, `runtime.ts`, `storage.ts` | Strict TypeScript contracts aligned 1-to-1 with `SiDANDI` backend endpoints. |
 
-## 3. PWA & Service Worker Policy (`public/sw.js`)
+## 3. PWA, Offline Sync & Service Worker Policy (`public/sw.js`)
 
-- **Scope & Manifest:**
-  - `manifest.webmanifest` defines `id: "/field/"`, `start_url: "/field/"`, `scope: "/field/"`, `display: "standalone"`, and valid PNG icons (`192x192`, `512x512`, `maskable 512x512`).
-  - Service Worker is registered at `/field/sw.js` with `{ scope: '/field/' }`.
-- **Build-Time Precache Injection (`vite.config.ts`):**
-  - During `vite build`, `pwaPrecachePlugin` hashes all built static artifacts in `dist/` (excluding `sw.js` and source maps) and injects both `CACHE_VERSION` and `PRECACHE_URLS` into `dist/sw.js`.
-  - Old `sidandi-field-*` caches are purged automatically on `activate`.
-- **Caching Strategy:**
-  - **Navigation (`/field/*`):** Network-first, falling back to cached `/field/index.html` app shell, and finally `/field/offline.html` + `/field/offline.css`.
-  - **Static Assets (`/field/assets/*`, `/field/icons/*`, manifest, offline assets):** Cache-first for same-origin `basic` `200 OK` responses.
-- **Strict Exclusions (NEVER Cached):**
-  - Any request to `/api/*` or outside `/field/`.
-  - Any non-`GET` request (`POST`, `PUT`, `PATCH`, `DELETE`).
-  - Any request with an `Authorization` header.
-  - Any cross-origin request.
+- **Scope & Manifest:** `id: "/field/"`, `start_url: "/field/"`, `scope: "/field/"`, registered at `/field/sw.js`.
+- **Biometric Model Cache Retention (`[FIELD-REL-H3]`):** Precache shell uses versioned cache `CACHE_VERSION`, while face detection models (~6.7 MB under `/field/models/`) are stored in dedicated `MODELS_CACHE_NAME` (`sidandi-field-models-v1`) and **preserved** across SW `activate` cleanup and `CLEAR_SHELL_CACHE`.
+- **Offline Queue Policy (`OOD-FIELD-OFFLINE-SYNC = Option B`):** Sync is manual-only (triggered by `"Kirim Catatan Tertunda"`), serialized across tabs by `withOfflineSyncLock()` (`navigator.locks` + `localStorage` lease fallback) and synchronized via `BroadcastChannel` (`syncCoordinator.ts`).
+- **Scroll Model (`OOD-FIELD-SCROLL-MODEL = Option A`):** `.field-shell__main` uses standard vertical scroll on all multi-card pages (`FieldHomePage`, `ProjectsPage`, `TeamEntryPage`, `SupervisorReviewPage`, `AdminHrPage`, `ProfilePage`), reserving `100dvh` (`overflow: hidden`) exclusively for `CheckInPage`.
+- **Strict Exclusions from SW Cache:** `/api/*`, requests outside `/field/`, non-`GET` requests, requests carrying `Authorization`, and cross-origin requests.
 
-## 4. Strict CSP & Security Readiness
+## 4. Strict CSP & Security Guarantees
 
-- Zero inline `<script>` or `<style>` tags in `index.html` and `public/offline.html`.
-- Zero `localStorage` usage for authentication tokens.
-- Prepared for main SiDANDI origin serving `/field/*` with strict CSP headers (without `'unsafe-inline'`).
-
-## 5. Integration Readiness with Main SiDANDI (`D:\SiDANDI`)
-
-When integration is approved in a later phase:
-1. Build artifacts from `npm run build` (`D:\SiDANDI-Field\dist\`) can be mounted directly at `/field/` on the main SiDANDI server.
-2. Main SiDANDI SPA fallback must route `/field` and `/field/*` to `/field/index.html` while serving static files (`/field/sw.js`, `/field/manifest.webmanifest`, `/field/assets/*`, `/field/icons/*`) with appropriate `Content-Type` and `Cache-Control` headers (`no-cache` for `sw.js` and `index.html`, `immutable` for `/field/assets/*`).
-3. Development proxy to the main SiDANDI backend can be added explicitly in `vite.config.ts` once Phase 2A `/api/v1/field/*` endpoints are finalized.
+- Served by `SiDANDI` under `FIELD_STRICT_CSP`: `"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"`.
+- Static test suite (`tests/gate3-shell.test.ts`) enforces zero `style={{}}`, `<style>`, `eval(`, `new Function(`, `dangerouslySetInnerHTML`, `.innerHTML`, `javascript:`, or inline scripts/event handlers across `src/`, `index.html`, and `public/offline.html`.
+- Logout clears in-memory tokens, clears `cachedBiometricStatus` (`[FIELD-SEC-H1]`), broadcasts `session_logged_out` across tabs (`[FIELD-SEC-H2]`), and sends `X-Requested-With: SiDANDI-Field`.

@@ -11,10 +11,12 @@ import {
 } from '../auth/useAuthSession.ts';
 import { tokenStore } from '../auth/tokenStore.ts';
 import { MobileNavShell } from '../components/MobileNavShell.tsx';
+import { TwoFactorSetupGate } from '../components/TwoFactorSetupGate.tsx';
 import { useFieldContext } from '../hooks/useFieldContext.ts';
 import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
 import { usePwaInstall } from '../hooks/usePwaInstall.ts';
 import { useServiceWorker } from '../hooks/useServiceWorker.ts';
+import { AdminHrPage } from '../pages/AdminHrPage.tsx';
 import { FieldHomePage } from '../pages/FieldHomePage.tsx';
 import { CheckInPage } from '../pages/CheckInPage.tsx';
 import { LoginPage } from '../pages/LoginPage.tsx';
@@ -23,7 +25,9 @@ import { ProfilePage } from '../pages/ProfilePage.tsx';
 import { ProjectsPage } from '../pages/ProjectsPage.tsx';
 import { SupervisorReviewPage } from '../pages/SupervisorReviewPage.tsx';
 import { TeamEntryPage } from '../pages/TeamEntryPage.tsx';
+import { logoutField } from '../services/authService.ts';
 import { fieldContextStore } from '../services/fieldContextStore.ts';
+import { clearCachedBiometricStatus } from '../services/biometricService.ts';
 
 export function App() {
   const isOnline = useOnlineStatus();
@@ -31,7 +35,10 @@ export function App() {
   const { installStatus, promptInstall } = usePwaInstall();
 
   const authSnapshot = useAuthBootstrap();
-  const fieldContext = useFieldContext(authSnapshot.status);
+  const is2faSetupOnly =
+    authSnapshot.status === 'authenticated' &&
+    (authSnapshot.requires2faSetup === true || authSnapshot.scope === '2fa_setup_only');
+  const fieldContext = useFieldContext(is2faSetupOnly ? 'unauthenticated' : authSnapshot.status);
   const route = useSyncExternalStore(
     fieldRouter.subscribe,
     fieldRouter.getSnapshot,
@@ -126,28 +133,21 @@ export function App() {
     );
   }
 
-  if (authSnapshot.requires2faSetup) {
+  if (is2faSetupOnly) {
     return (
-      <main className="auth-layout">
-        <section className="card auth-card" aria-labelledby="field-2fa-setup-heading" role="status">
-          <div className="auth-card__header">
-            <h1 id="field-2fa-setup-heading" className="auth-card__title">
-              Aktifkan Verifikasi 2 Langkah
-            </h1>
-            <p className="card__desc">
-              Demi keamanan akun, aktifkan Verifikasi 2 Langkah di portal SiDANDI (Profil &rarr;
-              Keamanan) sebelum sesi berikutnya.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn--primary btn--block"
-            onClick={() => tokenStore.dismissRequires2faSetup()}
-          >
-            Lanjutkan
-          </button>
-        </section>
-      </main>
+      <TwoFactorSetupGate
+        username={authSnapshot.user?.username ?? null}
+        isOnline={isOnline}
+        onSetupCompleted={() => {
+          tokenStore.dismissRequires2faSetup();
+        }}
+        onLogout={async () => {
+          await logoutField();
+          clearCachedBiometricStatus();
+          fieldContextStore.reset();
+          fieldRouter.navigate(FIELD_ROUTES.login, { replace: true });
+        }}
+      />
     );
   }
 
@@ -169,6 +169,7 @@ export function App() {
         fieldContext={fieldContext}
         isOnline={isOnline}
         onNavigate={handleNavigate}
+        onRefresh={handleRefreshContext}
       />
     );
   } else if (decision.route.id === 'projects') {
@@ -196,6 +197,14 @@ export function App() {
         onNavigate={handleNavigate}
       />
     );
+  } else if (decision.route.id === 'admin') {
+    screenContent = (
+      <AdminHrPage
+        fieldContext={fieldContext}
+        isOnline={isOnline}
+        onNavigate={handleNavigate}
+      />
+    );
   } else if (decision.route.id === 'profile') {
     screenContent = (
       <ProfilePage
@@ -203,6 +212,7 @@ export function App() {
         fieldContext={fieldContext}
         isOnline={isOnline}
         onLoggedOut={() => {
+          clearCachedBiometricStatus();
           fieldContextStore.reset();
           fieldRouter.navigate(FIELD_ROUTES.login, { replace: true });
         }}

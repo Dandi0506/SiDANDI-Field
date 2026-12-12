@@ -4,11 +4,11 @@
 > Setiap sesi wajib membaca file ini terlebih dahulu sebelum menyusun rencana, menulis kode, atau mereview perubahan.
 
 ```yaml
-active_phase: "Phase 4 / Gate FE"
+active_phase: "Enterprise Security & Reliability Audit / Gate AUD-2, AUD-4B, AUD-5B"
 active_blueprint: "docs/FE_ATTENDANCE_BLUEPRINT.md"
-blueprint_status: "APPROVED BY OWNER (OOD-FE-1..3 LOCKED)"
-implementation_authorization: "BELUM DIOTORISASI untuk FE-4..FE-5 (FE-3 PASS & QA-verified)"
-upstream_backend_repo: "D:/DANDI2/SiDANDI"
+blueprint_status: "APPROVED BY OWNER (OOD-FE-1..3 & OOD-FIELD-* LOCKED)"
+implementation_authorization: "FE-1..FE-4 serta Gate AUD-2, AUD-4B, AUD-5B lengkap & terverifikasi non-live; E2E Live-DB tetap BLOCKED oleh OOD-3.2-5 Sub-Keputusan 2"
+upstream_backend_repo: "../SiDANDI"
 upstream_backend_gate_ref: "../SiDANDI/docs/ACTIVE_GATE.md"
 
 completed_baseline_gates:
@@ -20,13 +20,12 @@ completed_baseline_gates:
   - "P0 + P1 + P2 Field Hardening — Offline pending_sync filter & 503 fallback, Cross-Tab navigator.locks + deviceToken + requires2faSetup notice, Review metadata & rejection reason UI (VERIFIED @ commit 182c3de, 43/43 tests + typecheck + lint + build PASS)"
   - "FE-1 (PASS — ensureFreshAccessToken pre-flight for POST /media, src/domain/fieldErrors.ts 1-to-1 error mapper, 409 DUPLICATE_ATTENDANCE -> sync_rejected, FallbackPanel assignment metadata; 45/45 tests + typecheck + lint + build + QA PASS)"
   - "FE-2 (PASS — src/services/fieldWorkflowService.ts, src/pages/TeamEntryPage.tsx /field/team-entry, recorded_by/employee_name/project_id parser, OOD-FE-3 Opsi A nav, tests/gate6-operator.test.ts; 50/50 tests + typecheck + lint + build + QA PASS)"
-  - "FE-3 (PASS — SupervisorReviewPage /field/review, SupervisorReviewCard, SupervisorCorrectionCard, .field-nav 3..5-tab responsive layout, OOD-3.2-1 & OOD-3.2-2 Option A contracts, tests/gate7-supervisor.test.ts; 55/55 tests + typecheck + lint + build + QA PASS)"
+  - "FE-3 (PASS — SupervisorReviewPage /field/review, SupervisorReviewCard, SupervisorCorrectionCard, .field-nav conditional responsive layout, OOD-3.2-1 & OOD-3.2-2 Option A contracts, tests/gate7-supervisor.test.ts; 55/55 tests + typecheck + lint + build + QA PASS)"
+  - "Gate AUD-2 (PASS — OOD-FIELD-SCROLL-MODEL = Option A, >=44px touch targets, 360px nav layout, OfflineQueueFallbackPanel on FieldHomePage, CheckInPage 503 recovery, sw.js MODELS_CACHE_NAME retention, logout biometric cache & BroadcastChannel isolation, idempotency retry lock, tests/gate-aud2-field.test.ts)"
+  - "Gate AUD-4B & FE-4 (PASS — src/offline/syncCoordinator.ts cross-tab navigator.locks + BroadcastChannel sync, ensureFreshAccessToken on biometric & workflow mutations, JPEG/WebP magic-byte upload guard, X-Company-Id propagation, TwoFactorSetupGate untuk scope=2fa_setup_only, expanded Strict CSP static check, AdminHrPage /field/admin /reopen & /summary dengan pemisahan D3 legacy vs recognized, tests/gate-aud4b-field.test.ts)"
+  - "Gate AUD-5B (SiDANDI-Field — hapus 4 file mati Phase 0, sinkronisasi broadcast removal FieldHomePage, sinkronisasi ACTIVE_GATE/ARCHITECTURE/FE_ATTENDANCE_BLUEPRINT, tests/gate-aud5b-field.test.ts)"
 
-planned_subgates:
-  - "FE-4: Admin/HR Reopen, Reopen-Cycle Correction, & /summary attendanceBreakdown UI (OPEN — OOD-FE-2 = Opsi A LOCKED)"
-  - "FE-5: Final Integration Verification, Strict CSP Guard, typecheck/lint/build & QA Gate (OPEN)"
-
-next_subgate: "FE-4 (menunggu otorisasi Owner — disarankan /uiux-cycle Admin Summary & Reopen)"
+next_subgate: "Sinkronisasi commit & SHA Docker pin dengan upstream SiDANDI / FE Live-DB E2E (BLOCKED oleh OOD-3.2-5 Sub-Keputusan 2)"
 
 open_owner_decisions:
   - id: "OOD-FE-1"
@@ -39,8 +38,20 @@ open_owner_decisions:
     topic: "Penempatan UI Admin/HR (reopen, data_correction siklus reopen, & /summary attendanceBreakdown): Disediakan di SiDANDI-Field khusus isOfficeAdmin === true"
   - id: "OOD-FE-3"
     status: "LOCKED — Opsi A (2026-12-08)"
-    blocker_for: "RESOLVED untuk FE-2 & FE-3"
-    topic: "Navigasi role-based di PWA: Tab/rute kondisional khusus Supervisor/Operator (Review Tim, Catat Tim), menjaga 3 tab bersih untuk Employee biasa"
+    blocker_for: "RESOLVED untuk FE-2, FE-3 & FE-4"
+    topic: "Navigasi role-based di PWA: Tab/rute kondisional khusus Operator/Supervisor/Admin HR, menjaga 4 tab bersih untuk Employee biasa"
+  - id: "OOD-FIELD-SCROLL-MODEL"
+    status: "LOCKED — Option A (Gate AUD-2)"
+    blocker_for: "RESOLVED untuk seluruh halaman PWA"
+    topic: "Scroll vertikal standar pada .field-shell__main untuk halaman multi-card; pertahankan 100dvh terkunci khusus CheckInPage"
+  - id: "OOD-FIELD-OFFLINE-SYNC"
+    status: "LOCKED — Option B (Gate AUD-2 & AUD-4B)"
+    blocker_for: "RESOLVED untuk AttendanceSection & syncCoordinator"
+    topic: "Sync manual saja tanpa auto-sync background, dengan koordinasi navigator.locks + localStorage lease + BroadcastChannel lintas-tab"
+  - id: "OOD-FIELD-TENANT-HEADER"
+    status: "LOCKED (Gate AUD-4B)"
+    blocker_for: "RESOLVED untuk httpClient & Admin/HR FE-4"
+    topic: "Header X-Company-Id dikirim konsisten via src/api/httpClient.ts untuk seluruh endpoint Field tenant-scoped"
 ```
 
 ## Ringkasan Keputusan Upstream Terkunci (`LOCKED` dari Backend `SiDANDI`)

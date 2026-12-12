@@ -161,6 +161,31 @@ export interface WorkflowMutationResult {
   readonly record: AttendanceRecord | null;
 }
 
+export interface ReopenAttendanceInput {
+  readonly attendanceId: string;
+  readonly reason: string;
+  readonly companyId?: string;
+}
+
+export interface FieldSummaryAttendanceBreakdown {
+  readonly recognized: number;
+  readonly pending: number;
+  readonly rejected: number;
+  readonly legacy: number;
+  readonly byReviewStatus: Readonly<Record<string, number>>;
+}
+
+export interface FieldSummarySnapshot {
+  readonly checkIns: number;
+  readonly checkOuts: number;
+  readonly attendanceBreakdown: FieldSummaryAttendanceBreakdown;
+  readonly timesheetsDraft: number;
+  readonly timesheetsSubmitted: number;
+  readonly timesheetsApproved: number;
+  readonly timesheetsRejected: number;
+  readonly totalMinutes: number;
+}
+
 export type OfflineQueueItemStatus = 'pending_sync' | 'sync_conflict' | 'sync_rejected';
 
 /**

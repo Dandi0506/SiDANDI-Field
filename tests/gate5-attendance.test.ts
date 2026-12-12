@@ -549,7 +549,7 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
 
     const uploaded = await uploadAttendancePhoto({
       companyId: 'nkp',
-      dataBase64: 'data:image/jpeg;base64,aGVsbG8=',
+      dataBase64: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
     });
     assert.equal(uploaded.id, '44444444-4444-4444-8444-444444444444');
     assert.deepEqual(calls, ['/api/v1/field/auth/refresh', FIELD_MEDIA_PATH]);

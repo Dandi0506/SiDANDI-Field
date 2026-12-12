@@ -299,7 +299,7 @@ body {
   appearance: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  min-height: 2.75rem;
+  min-height: max(2.75rem, 44px);
   padding: 0.55rem 1.05rem;
   font-family: inherit;
   font-size: 0.875rem;

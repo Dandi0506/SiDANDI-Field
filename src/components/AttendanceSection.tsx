@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { generateSecureUuidV4 } from '../auth/deviceId.ts';
 import {
+  type PendingAttendanceRetrySnapshot,
   classifyOfflineSyncOutcome,
   deriveTodayAttendanceSummary,
+  evaluateOfflineDuplicateGuard,
   filterPendingOfflineQueue,
   formatDerivedWarningLabel,
   formatReadableDateId,
@@ -18,10 +20,9 @@ import {
   mapFieldErrorToUx,
 } from '../domain/fieldErrors.ts';
 import {
+  executeIdempotentAttendanceSubmit,
   fetchAttendances,
-  submitAttendance,
   syncAttendanceBatch,
-  uploadAttendancePhoto,
 } from '../services/attendanceService.ts';
 import { verifyAndExtractFaceFromVideo } from '../services/biometricFaceEngine.ts';
 import { fetchBiometricStatus } from '../services/biometricService.ts';
@@ -32,6 +33,12 @@ import {
   removeOfflineAttendance,
   updateOfflineAttendanceStatus,
 } from '../storage/indexedDb.ts';
+import {
+  OfflineSyncLockBusyError,
+  broadcastOfflineQueueChanged,
+  subscribeOfflineQueueChanged,
+  withOfflineSyncLock,
+} from '../offline/syncCoordinator.ts';
 import type {
   AttendanceRecord,
   BiometricStatusSnapshot,
@@ -107,7 +114,7 @@ export function AttendanceSection({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
-  const [unknownOutcomeEventId, setUnknownOutcomeEventId] = useState<string | null>(null);
+  const [pendingRetry, setPendingRetry] = useState<PendingAttendanceRetrySnapshot | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -266,16 +273,23 @@ export function AttendanceSection({
       }
     };
     void run();
+    const unsubscribeQueue = subscribeOfflineQueueChanged(() => {
+      if (active) {
+        void loadOfflineQueue();
+      }
+    });
     return () => {
       active = false;
+      unsubscribeQueue();
     };
-  }, [assignment, employeeId, isOnline]);
+  }, [assignment, employeeId, isOnline, loadOfflineQueue]);
 
   const handleOpenCamera = async () => {
     setCameraError(null);
     setCapturedPhotoDataUrl(null);
     setVerifiedDescriptor(null);
     setBiometricProgress(null);
+    setPendingRetry(null);
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -394,34 +408,46 @@ export function AttendanceSection({
   const nextActionLabel = nextAction === 'check_out' ? 'Absen Pulang' : 'Absen Masuk';
   const effectiveOnlineMode: ProofMode = isOnline ? proofMode : 'bypass';
 
-  const handleSubmit = async (retryEventId?: string) => {
+  const duplicateOfflineGuard = evaluateOfflineDuplicateGuard({
+    nextAction,
+    offlineQueue,
+    assignmentId: assignment.id,
+  });
+
+  const handleSubmit = async (retrySnapshot?: PendingAttendanceRetrySnapshot | null) => {
     if (!nextAction || submitting) return;
 
     setSubmitError(null);
     setSubmitSuccess(null);
 
-    const trimmedReason = bypassReason.trim();
-    if (effectiveOnlineMode === 'biometric' && !verifiedDescriptor) {
-      setSubmitError('Pindai wajah Anda terlebih dahulu sebelum mengirim absensi.');
-      return;
-    }
-    if (effectiveOnlineMode === 'photo' && !capturedPhotoDataUrl) {
-      setSubmitError('Ambil foto selfie terlebih dahulu, atau pilih Tanpa Foto.');
-      return;
-    }
-    if (effectiveOnlineMode === 'bypass' && !trimmedReason) {
-      setSubmitError('Pilih alasan terlebih dahulu.');
+    if (!retrySnapshot && duplicateOfflineGuard.blocked) {
+      setSubmitError(duplicateOfflineGuard.reason);
       return;
     }
 
-    const clientEventId = retryEventId ?? generateSecureUuidV4();
-    const clientTimestamp = new Date().toISOString();
+    const trimmedReason = bypassReason.trim();
+    if (!retrySnapshot) {
+      if (effectiveOnlineMode === 'biometric' && !verifiedDescriptor) {
+        setSubmitError('Pindai wajah Anda terlebih dahulu sebelum mengirim absensi.');
+        return;
+      }
+      if (effectiveOnlineMode === 'photo' && !capturedPhotoDataUrl) {
+        setSubmitError('Ambil foto selfie terlebih dahulu, atau pilih Tanpa Foto.');
+        return;
+      }
+      if (effectiveOnlineMode === 'bypass' && !trimmedReason) {
+        setSubmitError('Pilih alasan terlebih dahulu.');
+        return;
+      }
+    }
 
     if (!isOnline) {
       if (!isIndexedDbSupported()) {
         setSubmitError('Perangkat ini tidak mendukung penyimpanan sementara saat offline.');
         return;
       }
+      const clientEventId = generateSecureUuidV4();
+      const clientTimestamp = new Date().toISOString();
       setSubmitting(true);
       try {
         const queued: OfflineAttendanceQueueItem = {
@@ -441,9 +467,10 @@ export function AttendanceSection({
           createdAt: clientTimestamp,
         };
         await enqueueOfflineAttendance(queued);
+        broadcastOfflineQueueChanged('enqueued');
         await loadOfflineQueue();
         setSubmitSuccess(
-          `${nextActionLabel} disimpan sementara dan akan otomatis siap dikirim saat sinyal kembali.`,
+          `${nextActionLabel} disimpan di perangkat. Tekan "Kirim Catatan Tertunda" di halaman ini saat sinyal kembali.`,
         );
       } catch {
         setSubmitError('Gagal menyimpan catatan sementara di perangkat.');
@@ -454,54 +481,43 @@ export function AttendanceSection({
     }
 
     setSubmitting(true);
-    setUnknownOutcomeEventId(null);
     try {
-      let mediaId: string | null = null;
-      if (
-        (effectiveOnlineMode === 'photo' || effectiveOnlineMode === 'biometric') &&
-        capturedPhotoDataUrl
-      ) {
-        const uploaded = await uploadAttendancePhoto({
-          companyId: assignment.company_id,
-          dataBase64: capturedPhotoDataUrl,
-        });
-        mediaId = uploaded.id;
-      }
-
-      const result = await submitAttendance({
-        clientEventId,
+      const outcome = await executeIdempotentAttendanceSubmit({
+        existingRetry: retrySnapshot ?? null,
         assignmentId: assignment.id,
+        companyId: assignment.company_id,
         attendanceType: nextAction,
-        clientTimestamp,
-        lat: gps.lat,
-        lng: gps.lng,
-        accuracyM: gps.accuracyM,
-        gpsStatus: gps.status,
-        mediaId,
-        ...(mediaId ? {} : { photoBypassReason: trimmedReason }),
-        ...(effectiveOnlineMode === 'biometric' && verifiedDescriptor
-          ? { faceDescriptor: verifiedDescriptor, livenessPassed: true }
-          : {}),
+        gps,
+        proofMode: effectiveOnlineMode,
+        capturedPhotoDataUrl,
+        verifiedDescriptor,
+        bypassReason: trimmedReason,
       });
 
-      setCapturedPhotoDataUrl(null);
-      setVerifiedDescriptor(null);
-      const distanceNote =
-        result.record?.distance_from_site_m !== null &&
-        result.record?.distance_from_site_m !== undefined
-          ? ` · ${result.record.distance_from_site_m} m dari titik proyek`
-          : '';
-      const bioNote =
-        result.record?.attendance_method === 'biometric' ? ' · Wajah terverifikasi' : '';
-      setSubmitSuccess(
-        result.status === 'duplicate'
-          ? `${nextActionLabel} Anda sudah tercatat sebelumnya.`
-          : `${nextActionLabel} berhasil dicatat${bioNote}${distanceNote}.`,
-      );
-      await refreshAttendances();
-    } catch (err) {
+      if (outcome.ok) {
+        const result = outcome.result;
+        setPendingRetry(null);
+        setCapturedPhotoDataUrl(null);
+        setVerifiedDescriptor(null);
+        const distanceNote =
+          result.record?.distance_from_site_m !== null &&
+          result.record?.distance_from_site_m !== undefined
+            ? ` · ${result.record.distance_from_site_m} m dari titik proyek`
+            : '';
+        const bioNote =
+          result.record?.attendance_method === 'biometric' ? ' · Wajah terverifikasi' : '';
+        setSubmitSuccess(
+          result.status === 'duplicate'
+            ? `${nextActionLabel} Anda sudah tercatat sebelumnya.`
+            : `${nextActionLabel} berhasil dicatat${bioNote}${distanceNote}.`,
+        );
+        await refreshAttendances();
+        return;
+      }
+
+      const err = outcome.error;
+      setPendingRetry(outcome.retrySnapshot);
       if (err instanceof ApiClientError && err.isNetworkError) {
-        setUnknownOutcomeEventId(clientEventId);
         setSubmitError(
           'Koneksi terputus saat mengirim. Cek riwayat atau tekan Kirim Ulang.',
         );
@@ -521,44 +537,60 @@ export function AttendanceSection({
   };
 
   const handleSyncOfflineQueue = async () => {
-    const pendingItems = filterPendingOfflineQueue(offlineQueue);
-    if (!isOnline || syncing || pendingItems.length === 0) return;
+    const initialPending = filterPendingOfflineQueue(offlineQueue);
+    if (!isOnline || syncing || !assignment || !employeeId || initialPending.length === 0) return;
     setSyncing(true);
     setSyncMessage(null);
     try {
-      const results = await syncAttendanceBatch(pendingItems);
-      let appliedCount = 0;
-      let retryableCount = 0;
-      let failedCount = 0;
-
-      for (const r of results) {
-        const disposition = classifyOfflineSyncOutcome(r);
-        const formattedError = r.error
-          ? r.code && r.code !== 'UNKNOWN'
-            ? `${r.code}: ${r.error}`
-            : r.error
-          : r.code;
-        if (disposition === 'remove') {
-          await removeOfflineAttendance(r.clientEventId);
-          appliedCount += 1;
-        } else if (disposition === 'pending_sync') {
-          await updateOfflineAttendanceStatus(r.clientEventId, 'pending_sync', formattedError);
-          retryableCount += 1;
-        } else {
-          await updateOfflineAttendanceStatus(r.clientEventId, disposition, formattedError);
-          failedCount += 1;
+      await withOfflineSyncLock(async () => {
+        // Re-read IndexedDB inside the cross-tab lock so another tab's recent sync is never replayed.
+        const latestQueue = isIndexedDbSupported()
+          ? await listOfflineAttendances(employeeId, assignment.id)
+          : offlineQueue;
+        const pendingItems = filterPendingOfflineQueue(latestQueue);
+        if (pendingItems.length === 0) {
+          await loadOfflineQueue();
+          setSyncMessage('Antrean offline sudah disinkronkan dari tab lain.');
+          return;
         }
-      }
 
-      await loadOfflineQueue();
-      if (appliedCount > 0) {
-        await refreshAttendances();
-      }
-      setSyncMessage(
-        `${appliedCount} terkirim, ${retryableCount} menunggu ulang, ${failedCount} perlu dicek.`,
-      );
+        const results = await syncAttendanceBatch(pendingItems);
+        let appliedCount = 0;
+        let retryableCount = 0;
+        let failedCount = 0;
+
+        for (const r of results) {
+          const disposition = classifyOfflineSyncOutcome(r);
+          const formattedError = r.error
+            ? r.code && r.code !== 'UNKNOWN'
+              ? `${r.code}: ${r.error}`
+              : r.error
+            : r.code;
+          if (disposition === 'remove') {
+            await removeOfflineAttendance(r.clientEventId);
+            appliedCount += 1;
+          } else if (disposition === 'pending_sync') {
+            await updateOfflineAttendanceStatus(r.clientEventId, 'pending_sync', formattedError);
+            retryableCount += 1;
+          } else {
+            await updateOfflineAttendanceStatus(r.clientEventId, disposition, formattedError);
+            failedCount += 1;
+          }
+        }
+
+        broadcastOfflineQueueChanged('synced');
+        await loadOfflineQueue();
+        if (appliedCount > 0) {
+          await refreshAttendances();
+        }
+        setSyncMessage(
+          `${appliedCount} terkirim, ${retryableCount} menunggu ulang, ${failedCount} perlu dicek.`,
+        );
+      });
     } catch (err) {
-      if (err instanceof ApiClientError) {
+      if (err instanceof OfflineSyncLockBusyError) {
+        setSyncMessage(err.message);
+      } else if (err instanceof ApiClientError) {
         const ux = mapFieldErrorToUx({
           status: err.status,
           code: err.code,
@@ -576,6 +608,7 @@ export function AttendanceSection({
   const handleRemoveOfflineItem = async (clientEventId: string) => {
     try {
       await removeOfflineAttendance(clientEventId);
+      broadcastOfflineQueueChanged('removed');
       await loadOfflineQueue();
     } catch {
       setSyncMessage('Gagal menghapus catatan.');
@@ -714,6 +747,7 @@ export function AttendanceSection({
                   stopCamera();
                   setCapturedPhotoDataUrl(null);
                   setVerifiedDescriptor(null);
+                  setPendingRetry(null);
                   setProofMode('biometric');
                 }}
               >
@@ -729,6 +763,7 @@ export function AttendanceSection({
                 onClick={() => {
                   stopCamera();
                   setVerifiedDescriptor(null);
+                  setPendingRetry(null);
                   setProofMode('photo');
                 }}
               >
@@ -743,6 +778,7 @@ export function AttendanceSection({
                 onClick={() => {
                   stopCamera();
                   setVerifiedDescriptor(null);
+                  setPendingRetry(null);
                   setProofMode('bypass');
                 }}
               >
@@ -950,13 +986,19 @@ export function AttendanceSection({
               </div>
             )}
 
+            {!pendingRetry && duplicateOfflineGuard.blocked && duplicateOfflineGuard.reason ? (
+              <div className="banner banner--warn" role="status">
+                <span>{duplicateOfflineGuard.reason}</span>
+              </div>
+            ) : null}
+
             {submitError ? (
               <div className="banner banner--warn" role="alert">
                 <span>{submitError}</span>
               </div>
             ) : null}
 
-            {unknownOutcomeEventId ? (
+            {pendingRetry ? (
               <div className="action-grid">
                 <button
                   type="button"
@@ -970,7 +1012,7 @@ export function AttendanceSection({
                   type="button"
                   className="btn btn--primary"
                   disabled={submitting}
-                  onClick={() => void handleSubmit(unknownOutcomeEventId)}
+                  onClick={() => void handleSubmit(pendingRetry)}
                 >
                   Kirim Ulang
                 </button>
@@ -982,6 +1024,7 @@ export function AttendanceSection({
                 disabled={
                   submitting ||
                   biometricScanning ||
+                  duplicateOfflineGuard.blocked ||
                   (effectiveOnlineMode === 'biometric' && !verifiedDescriptor)
                 }
                 onClick={() => void handleSubmit()}

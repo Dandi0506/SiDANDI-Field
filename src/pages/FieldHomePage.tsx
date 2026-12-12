@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FIELD_ROUTES } from '../app/router.ts';
 import { HomeHeroSkeleton, HomeTodaySkeleton } from '../components/FieldSkeletons.tsx';
+import { OfflineQueueFallbackPanel } from '../components/OfflineQueueFallbackPanel.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import {
   deriveTodayAttendanceSummary,
@@ -14,6 +15,10 @@ import { formatOfflineQueueErrorGuidance } from '../domain/fieldErrors.ts';
 import { fetchAttendances } from '../services/attendanceService.ts';
 import { fetchBiometricStatus } from '../services/biometricService.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
+import {
+  broadcastOfflineQueueChanged,
+  subscribeOfflineQueueChanged,
+} from '../offline/syncCoordinator.ts';
 import {
   isIndexedDbSupported,
   listOfflineAttendances,
@@ -89,10 +94,16 @@ export function FieldHomePage({
       .catch(() => {
         if (active) setOfflineItems([]);
       });
+    const unsubscribeQueue = subscribeOfflineQueueChanged(() => {
+      if (active) {
+        void reloadLocalQueue();
+      }
+    });
     return () => {
       active = false;
+      unsubscribeQueue();
     };
-  }, [employeeId, assignmentId]);
+  }, [employeeId, assignmentId, reloadLocalQueue]);
 
   useEffect(() => {
     if (!targetKey || !selectedAssignment || !employeeId) return;
@@ -119,6 +130,7 @@ export function FieldHomePage({
 
   const handleRemoveOffline = async (clientEventId: string) => {
     await removeOfflineAttendance(clientEventId).catch(() => {});
+    broadcastOfflineQueueChanged('removed');
     await reloadLocalQueue();
   };
 
@@ -147,6 +159,12 @@ export function FieldHomePage({
             Coba Lagi
           </button>
         </section>
+
+        <OfflineQueueFallbackPanel
+          employeeId={identity?.employeeId ?? null}
+          assignmentId={selectedAssignment?.id ?? null}
+          isOnline={isOnline}
+        />
       </div>
     );
   }

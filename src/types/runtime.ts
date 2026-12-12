@@ -12,6 +12,8 @@ export interface AuthSessionUser {
   readonly namaLengkap: string;
 }
 
+export type AuthSessionScope = 'full' | '2fa_setup_only';
+
 export interface AuthBoundarySnapshot {
   readonly status: AuthBoundaryStatus;
   readonly storageMode: 'in-memory-only';
@@ -19,6 +21,7 @@ export interface AuthBoundarySnapshot {
   readonly accessExpiresAt: string | null;
   readonly user: AuthSessionUser | null;
   readonly requires2faSetup?: boolean;
+  readonly scope?: AuthSessionScope;
   readonly lastError: string | null;
 }
 

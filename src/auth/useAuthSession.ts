@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { initCrossTabAuthSync } from '../api/httpClient.ts';
 import { tokenStore } from '../auth/tokenStore.ts';
 import {
   type FieldBootstrapResult,
@@ -61,6 +62,7 @@ export function useAuthBootstrap(): AuthBoundarySnapshot {
   const snapshot = useAuthSnapshot();
 
   useEffect(() => {
+    initCrossTabAuthSync();
     void ensureBootstrapStarted();
   }, []);
 

@@ -9,6 +9,7 @@ export const FIELD_ROUTES = {
   projects: '/field/projects',
   teamEntry: '/field/team-entry',
   review: '/field/review',
+  admin: '/field/admin',
   profile: '/field/profile',
 } as const;
 
@@ -19,6 +20,7 @@ export type FieldRouteId =
   | 'projects'
   | 'team-entry'
   | 'review'
+  | 'admin'
   | 'profile'
   | 'not-found';
 
@@ -103,6 +105,8 @@ export function resolveFieldRoute(rawPath: string): FieldRouteMatch {
       return { id: 'team-entry', path: FIELD_ROUTES.teamEntry, isProtected: true };
     case FIELD_ROUTES.review:
       return { id: 'review', path: FIELD_ROUTES.review, isProtected: true };
+    case FIELD_ROUTES.admin:
+      return { id: 'admin', path: FIELD_ROUTES.admin, isProtected: true };
     case FIELD_ROUTES.profile:
       return { id: 'profile', path: FIELD_ROUTES.profile, isProtected: true };
     default:

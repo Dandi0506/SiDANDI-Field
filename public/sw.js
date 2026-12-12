@@ -39,6 +39,15 @@ self.addEventListener('install', (event) => {
   );
 });
 
+function isObsoleteShellCacheKey(key) {
+  return (
+    typeof key === 'string' &&
+    key.startsWith('sidandi-field-') &&
+    key !== CACHE_NAME &&
+    key !== MODELS_CACHE_NAME
+  );
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -46,7 +55,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('sidandi-field-') && key !== CACHE_NAME)
+            .filter(isObsoleteShellCacheKey)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -67,7 +76,7 @@ self.addEventListener('message', (event) => {
         .then((keys) =>
           Promise.all(
             keys
-              .filter((key) => key.startsWith('sidandi-field-'))
+              .filter((key) => key.startsWith('sidandi-field-') && key !== MODELS_CACHE_NAME)
               .map((key) => caches.delete(key)),
           ),
         ),

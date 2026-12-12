@@ -27,7 +27,6 @@ export function LoginPage({
   const [totpCode, setTotpCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(false);
   const [challenge, setChallenge] = useState<FieldLogin2faRequiredResult | null>(null);
-  const [requires2faSetupNotice, setRequires2faSetupNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [theme, setTheme] = useState<FieldTheme>(() => readSavedTheme());
@@ -86,10 +85,6 @@ export function LoginPage({
       setPassword('');
       setTotpCode('');
       setChallenge(null);
-      if (result.requires2faSetup) {
-        setRequires2faSetupNotice(true);
-        return;
-      }
       onAuthenticated();
     } catch (err: unknown) {
       setErrorMessage(mapLoginErrorToMessage(err));
@@ -110,31 +105,6 @@ export function LoginPage({
     setTotpCode('');
     setTrustDevice(false);
     setErrorMessage(null);
-  }
-
-  if (requires2faSetupNotice) {
-    return (
-      <main className="auth-layout">
-        <section className="card auth-card" aria-labelledby="field-2fa-setup-heading">
-          <div className="auth-card__header">
-            <h1 id="field-2fa-setup-heading" className="auth-card__title">
-              Aktifkan Verifikasi 2 Langkah
-            </h1>
-            <p className="card__desc">
-              Demi keamanan akun, aktifkan Verifikasi 2 Langkah di portal SiDANDI (Profil &rarr;
-              Keamanan) sebelum sesi berikutnya.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn--primary btn--block"
-            onClick={onAuthenticated}
-          >
-            Lanjutkan
-          </button>
-        </section>
-      </main>
-    );
   }
 
   return (

@@ -1,4 +1,4 @@
-import { ApiClientError } from '../api/httpClient.ts';
+import { ApiClientError, setActiveCompanyIdProvider } from '../api/httpClient.ts';
 import {
   fetchFieldAssignments,
   fetchFieldMe,
@@ -309,6 +309,18 @@ export class InMemoryFieldContextStore {
     this.loadedOnce = false;
     this.commit();
   }
+
+  getActiveCompanyId(): string | null {
+    if (this.selectedAssignmentId) {
+      const selected = this.assignments.find((a) => a.id === this.selectedAssignmentId);
+      if (selected?.company_id) {
+        return selected.company_id;
+      }
+    }
+    return this.identity?.memberships[0]?.companyId ?? null;
+  }
 }
 
 export const fieldContextStore = new InMemoryFieldContextStore();
+
+setActiveCompanyIdProvider(() => fieldContextStore.getActiveCompanyId());

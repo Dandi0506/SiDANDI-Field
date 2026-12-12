@@ -8,7 +8,8 @@ export function OfflineBanner({ isOnline }: OfflineBannerProps) {
   return (
     <div className="banner banner--warn" role="status" aria-live="polite">
       <span>
-        Tanpa sinyal — absensi tersimpan aman di perangkat dan otomatis terkirim saat online.
+        Tanpa sinyal — absensi tersimpan aman di perangkat. Buka menu Absen dan tekan Kirim
+        Catatan Tertunda saat sinyal kembali.
       </span>
     </div>
   );

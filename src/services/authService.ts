@@ -4,11 +4,14 @@ import {
   FIELD_AUTH_LOGOUT_PATH,
   FIELD_CLIENT_TYPE,
   apiRequest,
+  broadcastSessionLoggedOut,
+  initCrossTabAuthSync,
   refreshAccessToken,
 } from '../api/httpClient.ts';
 import { getOrCreateDeviceId } from '../auth/deviceId.ts';
 import { tokenStore } from '../auth/tokenStore.ts';
-import type { AuthSessionUser } from '../types/runtime.ts';
+import { clearCachedBiometricStatus } from './biometricService.ts';
+import type { AuthSessionScope, AuthSessionUser } from '../types/runtime.ts';
 
 export interface FieldLoginCredentials {
   readonly username: string;
@@ -21,9 +24,15 @@ export interface FieldLoginCredentials {
 export interface FieldLoginSuccessResult {
   readonly status: 'authenticated';
   readonly user: AuthSessionUser;
-  readonly accessExpiresAt: string;
+  readonly accessExpiresAt: string | null;
   readonly requires2faSetup: boolean;
+  readonly scope?: AuthSessionScope;
   readonly deviceToken?: string;
+}
+
+export interface TwoFactorSetupPayload {
+  readonly secret: string;
+  readonly otpauthUri: string;
 }
 
 export interface FieldLogin2faRequiredResult {
@@ -72,6 +81,7 @@ interface BackendLoginResponse {
   readonly role?: unknown;
   readonly namaLengkap?: unknown;
   readonly requires2faSetup?: unknown;
+  readonly scope?: unknown;
   readonly deviceToken?: unknown;
   readonly require2fa?: unknown;
   readonly allowTrustDevice?: unknown;
@@ -136,15 +146,19 @@ export async function loginField(
   const token = typeof data.token === 'string' ? data.token.trim() : '';
   const accessExpiresAt =
     typeof data.accessExpiresAt === 'string' ? data.accessExpiresAt.trim() : '';
-  const expiresMs = Date.parse(accessExpiresAt);
+  const expiresMs = accessExpiresAt ? Date.parse(accessExpiresAt) : Number.NaN;
   const username = typeof data.username === 'string' ? data.username.trim() : '';
   const role = typeof data.role === 'string' ? data.role.trim() : '';
   const namaLengkap = typeof data.namaLengkap === 'string' ? data.namaLengkap : '';
+  const requires2faSetup =
+    Boolean(data.requires2faSetup) || data.scope === '2fa_setup_only';
+  const sessionScope: AuthSessionScope =
+    data.scope === '2fa_setup_only' || requires2faSetup ? '2fa_setup_only' : 'full';
 
   if (
     data.ok !== true ||
     !token ||
-    !Number.isFinite(expiresMs) ||
+    (!requires2faSetup && !Number.isFinite(expiresMs)) ||
     data.clientType !== FIELD_CLIENT_TYPE ||
     !username ||
     !role
@@ -156,28 +170,79 @@ export async function loginField(
     );
   }
 
-  const normalizedExpiry = new Date(expiresMs).toISOString();
+  const normalizedExpiry = Number.isFinite(expiresMs) ? new Date(expiresMs).toISOString() : null;
   const user: AuthSessionUser = { username, role, namaLengkap };
-
-  const requires2faSetup = Boolean(data.requires2faSetup);
 
   tokenStore.setSession({
     accessToken: token,
     accessExpiresAt: normalizedExpiry,
     user,
     requires2faSetup,
+    scope: sessionScope,
   });
+  initCrossTabAuthSync();
 
   const result: FieldLoginSuccessResult = {
     status: 'authenticated',
     user,
     accessExpiresAt: normalizedExpiry,
     requires2faSetup,
+    scope: sessionScope,
     ...(typeof data.deviceToken === 'string' && data.deviceToken.trim()
       ? { deviceToken: data.deviceToken.trim() }
       : {}),
   };
   return result;
+}
+
+/**
+ * Initiates TOTP 2FA setup on `POST /api/profile/2fa/setup` using either a full
+ * session or a restricted `scope=2fa_setup_only` token from Gate AUD-4A.
+ */
+export async function startTwoFactorSetup(): Promise<TwoFactorSetupPayload> {
+  const data = await apiRequest<{
+    readonly ok?: unknown;
+    readonly secret?: unknown;
+    readonly otpauthUri?: unknown;
+  }>('/api/profile/2fa/setup', {
+    method: 'POST',
+    body: {},
+    skipRefresh: true,
+  });
+  const secret = typeof data?.secret === 'string' ? data.secret.trim() : '';
+  const otpauthUri = typeof data?.otpauthUri === 'string' ? data.otpauthUri.trim() : '';
+  if (data?.ok !== true || !secret || !otpauthUri) {
+    throw new ApiClientError(
+      'Respons pengaturan 2FA dari server tidak valid.',
+      200,
+      'INVALID_2FA_SETUP_RESPONSE',
+    );
+  }
+  return { secret, otpauthUri };
+}
+
+/**
+ * Confirms TOTP 6-digit verification code on `POST /api/profile/2fa/verify`
+ * and promotes the active session from `2fa_setup_only` to `full`.
+ */
+export async function verifyTwoFactorSetup(code: string): Promise<void> {
+  const cleanCode = code.replace(/\s+/g, '').trim();
+  const data = await apiRequest<{ readonly ok?: unknown; readonly scope?: unknown }>(
+    '/api/profile/2fa/verify',
+    {
+      method: 'POST',
+      body: { code: cleanCode },
+      skipRefresh: true,
+    },
+  );
+  if (data?.ok !== true) {
+    throw new ApiClientError(
+      'Verifikasi 2FA gagal dikonfirmasi oleh server.',
+      400,
+      'TWO_FA_VERIFY_FAILED',
+    );
+  }
+  tokenStore.dismissRequires2faSetup();
 }
 
 /**
@@ -232,7 +297,9 @@ export async function logoutField(): Promise<FieldLogoutResult> {
   } catch {
     networkFailed = true;
   } finally {
+    clearCachedBiometricStatus();
     tokenStore.clear('unauthenticated');
+    broadcastSessionLoggedOut();
   }
 
   return {

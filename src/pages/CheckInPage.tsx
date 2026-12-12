@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FIELD_ROUTES } from '../app/router.ts';
 import { AttendanceSection } from '../components/AttendanceSection.tsx';
 import { CheckInPageSkeleton } from '../components/FieldSkeletons.tsx';
+import { OfflineQueueFallbackPanel } from '../components/OfflineQueueFallbackPanel.tsx';
 import { formatTimeInProjectTz, formatTimezoneLabel } from '../domain/attendanceState.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 
@@ -9,14 +10,16 @@ export interface CheckInPageProps {
   readonly fieldContext: FieldContextSnapshot;
   readonly isOnline: boolean;
   readonly onNavigate: (to: string) => void;
+  readonly onRefresh?: () => void;
 }
 
 export function CheckInPage({
   fieldContext,
   isOnline,
   onNavigate,
+  onRefresh,
 }: CheckInPageProps) {
-  const { phase, identity, assignments, selectedAssignment } = fieldContext;
+  const { phase, identity, assignments, selectedAssignment, error } = fieldContext;
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
@@ -28,6 +31,34 @@ export function CheckInPage({
 
   if (phase === 'idle' || phase === 'loading') {
     return <CheckInPageSkeleton />;
+  }
+
+  if (phase === 'error' && error) {
+    return (
+      <div className="page-stack page-stack--scroll">
+        <section className="card" role="alert">
+          <h2 className="card__title">
+            {error.kind === 'network'
+              ? 'Koneksi terganggu'
+              : error.kind === 'forbidden'
+                ? 'Akses dibatasi'
+                : 'Gagal memuat data'}
+          </h2>
+          <p className="card__desc">{error.message}</p>
+          {onRefresh ? (
+            <button type="button" className="btn btn--primary" onClick={onRefresh}>
+              Coba Lagi
+            </button>
+          ) : null}
+        </section>
+
+        <OfflineQueueFallbackPanel
+          employeeId={identity?.employeeId ?? null}
+          assignmentId={selectedAssignment?.id ?? null}
+          isOnline={isOnline}
+        />
+      </div>
+    );
   }
 
   if (phase === 'unmapped' || !identity?.employeeId) {

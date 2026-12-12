@@ -41,6 +41,13 @@ export function NavRouteIcon({ id, size = 18 }: { readonly id: FieldRouteId; rea
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       );
+    case 'admin':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="M8.5 14v-3M12 14V9M15.5 14v-2" />
+        </svg>
+      );
     case 'profile':
     case 'login':
     case 'not-found':

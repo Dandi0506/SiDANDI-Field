@@ -374,7 +374,7 @@ describe('Phase 3 Gate 3 — Login, 2FA, Device ID Error & Logout Shell Flows', 
     router.destroy();
   });
 
-  it('enforces strict CSP compliance (zero inline style={{}}, <style>, eval) across src/', () => {
+  it('enforces strict CSP compliance across src/, index.html, and public/offline.html', () => {
     const srcRoot = path.resolve(process.cwd(), 'src');
     const collect = (dir: string): string[] => {
       const out: string[] = [];
@@ -391,6 +391,23 @@ describe('Phase 3 Gate 3 — Login, 2FA, Device ID Error & Logout Shell Flows', 
       assert.doesNotMatch(content, /style=\{\{/, `Inline React style found in ${file}`);
       assert.doesNotMatch(content, /<style[\s>]/i, `Inline <style> tag found in ${file}`);
       assert.doesNotMatch(content, /\beval\s*\(/, `eval() found in ${file}`);
+      assert.doesNotMatch(content, /\bnew\s+Function\s*\(/, `new Function() found in ${file}`);
+      assert.doesNotMatch(content, /dangerouslySetInnerHTML/, `dangerouslySetInnerHTML found in ${file}`);
+      assert.doesNotMatch(content, /\.innerHTML\b/, `innerHTML assignment/access found in ${file}`);
+      assert.doesNotMatch(content, /javascript:/i, `javascript: URI found in ${file}`);
+    }
+
+    for (const relHtml of ['index.html', path.join('public', 'offline.html')]) {
+      const fullHtml = path.resolve(process.cwd(), relHtml);
+      const html = fs.readFileSync(fullHtml, 'utf8');
+      assert.doesNotMatch(html, /<style[\s>]/i, `Inline <style> tag found in ${relHtml}`);
+      assert.doesNotMatch(html, /\sstyle\s*=\s*["']/i, `Inline style="" attribute found in ${relHtml}`);
+      assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `Inline event handler found in ${relHtml}`);
+      assert.doesNotMatch(
+        html,
+        /<script\b[^>]*>(?!\s*<\/script>)/is,
+        `Inline <script> body found in ${relHtml}`,
+      );
     }
   });
 });

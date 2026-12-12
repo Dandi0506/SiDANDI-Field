@@ -1,4 +1,6 @@
 import { ApiClientError, apiRequest, ensureFreshAccessToken } from '../api/httpClient.ts';
+import { generateSecureUuidV4 } from '../auth/deviceId.ts';
+import type { PendingAttendanceRetrySnapshot } from '../domain/attendanceState.ts';
 import type {
   AttendanceRecord,
   AttendanceType,
@@ -177,17 +179,134 @@ export async function fetchAttendances(options: {
  * Uploads a JPEG/WebP selfie (<= 1 MB) to POST /api/v1/field/media.
  * Returns staged media metadata with `id` to attach to POST /api/v1/field/attendances.
  */
+const ALLOWED_MEDIA_MIME_TYPES = new Set<'image/jpeg' | 'image/webp'>([
+  'image/jpeg',
+  'image/webp',
+]);
+
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function decodeBase64HeaderBytes(base64Payload: string): Uint8Array {
+  const cleanB64 = base64Payload.replace(/\s+/g, '');
+  if (!cleanB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64) || cleanB64.length % 4 !== 0) {
+    throw new ApiClientError(
+      'Data foto tidak valid. Ambil ulang foto selfie Anda.',
+      400,
+      'INVALID_MEDIA_TYPE',
+    );
+  }
+  // Decode only the first 24 chars (up to 18 bytes) to inspect magic bytes without allocating large buffers.
+  const prefixSlice = cleanB64.slice(0, 24);
+  const out: number[] = [];
+  for (let i = 0; i < prefixSlice.length; i += 4) {
+    const c1 = prefixSlice[i] ?? '';
+    const c2 = prefixSlice[i + 1] ?? '';
+    const c3 = prefixSlice[i + 2] ?? '';
+    const c4 = prefixSlice[i + 3] ?? '';
+    const n1 = BASE64_ALPHABET.indexOf(c1);
+    const n2 = BASE64_ALPHABET.indexOf(c2);
+    const n3 = c3 === '=' ? 0 : BASE64_ALPHABET.indexOf(c3);
+    const n4 = c4 === '=' ? 0 : BASE64_ALPHABET.indexOf(c4);
+    if (n1 < 0 || n2 < 0 || (c3 !== '=' && n3 < 0) || (c4 !== '=' && n4 < 0)) {
+      throw new ApiClientError(
+        'Data foto tidak valid. Ambil ulang foto selfie Anda.',
+        400,
+        'INVALID_MEDIA_TYPE',
+      );
+    }
+    const triple = (n1 << 18) | (n2 << 12) | (n3 << 6) | n4;
+    out.push((triple >> 16) & 0xff);
+    if (c3 !== '=') out.push((triple >> 8) & 0xff);
+    if (c4 !== '=') out.push(triple & 0xff);
+  }
+  return new Uint8Array(out);
+}
+
+function sniffImageMimeFromMagicBytes(bytes: Uint8Array): 'image/jpeg' | 'image/webp' | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export function validateAndNormalizeMediaBase64(dataUrlOrBase64: string): {
+  readonly contentType: 'image/jpeg' | 'image/webp';
+  readonly dataBase64: string;
+} {
+  const trimmed = dataUrlOrBase64.trim();
+  const dataUrlMatch = /^data:([^;,]+)(?:;charset=[^;,]+)?;base64,(.+)$/is.exec(trimmed);
+  let declaredMime: string | null = null;
+  let stripped = trimmed;
+
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    const rawMime = dataUrlMatch?.[1];
+    const rawPayload = dataUrlMatch?.[2];
+    if (!rawMime || !rawPayload) {
+      throw new ApiClientError(
+        'Format data foto tidak valid. Gunakan kamera JPEG atau WebP.',
+        400,
+        'INVALID_MEDIA_TYPE',
+      );
+    }
+    declaredMime = rawMime.trim().toLowerCase();
+    stripped = rawPayload.trim();
+    if (!ALLOWED_MEDIA_MIME_TYPES.has(declaredMime as 'image/jpeg' | 'image/webp')) {
+      throw new ApiClientError(
+        'Format foto tidak didukung. Gunakan format JPEG atau WebP.',
+        400,
+        'INVALID_MEDIA_TYPE',
+      );
+    }
+  }
+
+  const headerBytes = decodeBase64HeaderBytes(stripped);
+  const detectedMime = sniffImageMimeFromMagicBytes(headerBytes);
+  if (!detectedMime) {
+    throw new ApiClientError(
+      'Berkas foto tidak dikenali sebagai JPEG atau WebP yang sah.',
+      400,
+      'INVALID_MEDIA_TYPE',
+    );
+  }
+  if (declaredMime && declaredMime !== detectedMime) {
+    throw new ApiClientError(
+      'Jenis foto tidak sesuai dengan isi berkas yang diunggah.',
+      400,
+      'INVALID_MEDIA_TYPE',
+    );
+  }
+
+  return {
+    contentType: detectedMime,
+    dataBase64: stripped.replace(/\s+/g, ''),
+  };
+}
+
 export async function uploadAttendancePhoto(input: {
   readonly companyId: string;
   readonly dataBase64: string;
 }): Promise<UploadedFieldMedia> {
   const cleanCompany = input.companyId.trim().toLowerCase();
-  const stripped = input.dataBase64.replace(/^data:[^;]+;base64,/, '').trim();
-  if (!stripped) {
+  const rawTrimmed = input.dataBase64.trim();
+  const rawStripped = rawTrimmed.replace(/^data:[^;]+;base64,/i, '').trim();
+  if (!cleanCompany || !rawStripped) {
     throw new ApiClientError('Data foto kosong.', 400, 'VALIDATION_ERROR');
   }
 
-  const approxBytes = Math.floor((stripped.length * 3) / 4);
+  const approxBytes = Math.floor((rawStripped.length * 3) / 4);
   if (approxBytes > MAX_FIELD_MEDIA_BYTES) {
     throw new ApiClientError(
       'Ukuran foto melebihi batas maksimal 1 MB.',
@@ -196,12 +315,16 @@ export async function uploadAttendancePhoto(input: {
     );
   }
 
+  const validated = validateAndNormalizeMediaBase64(rawTrimmed);
+  const stripped = validated.dataBase64;
+
   // Ensure access token is fresh before non-idempotent media upload so expired tokens
   // refresh cleanly via cross-tab lock without risking duplicate R2 objects.
   await ensureFreshAccessToken();
 
   const raw = await apiRequest<unknown>(FIELD_MEDIA_PATH, {
     method: 'POST',
+    companyId: cleanCompany,
     body: {
       companyId: cleanCompany,
       dataBase64: stripped,
@@ -397,4 +520,116 @@ export async function syncAttendanceBatch(
         ...(errorMsg ? { error: errorMsg } : {}),
       };
     });
+}
+
+export interface IdempotentAttendanceSubmitParams {
+  readonly existingRetry: PendingAttendanceRetrySnapshot | null;
+  readonly assignmentId: string;
+  readonly companyId: string;
+  readonly attendanceType: AttendanceType;
+  readonly gps: {
+    readonly lat: number | null;
+    readonly lng: number | null;
+    readonly accuracyM: number | null;
+    readonly status: GpsStatus;
+  };
+  readonly proofMode: 'biometric' | 'photo' | 'bypass';
+  readonly capturedPhotoDataUrl: string | null;
+  readonly verifiedDescriptor: ReadonlyArray<number> | null;
+  readonly bypassReason: string;
+  readonly generateEventId?: () => string;
+  readonly nowIso?: () => string;
+  readonly uploadPhoto?: typeof uploadAttendancePhoto;
+  readonly submit?: typeof submitAttendance;
+}
+
+export type IdempotentAttendanceSubmitOutcome =
+  | { readonly ok: true; readonly result: SubmitAttendanceResult }
+  | {
+      readonly ok: false;
+      readonly retrySnapshot: PendingAttendanceRetrySnapshot | null;
+      readonly error: unknown;
+    };
+
+/**
+ * Executes online attendance submission while freezing `{ clientEventId, clientTimestamp, mediaId }`
+ * before `POST /api/v1/field/attendances` so transient network retries reuse the exact same
+ * idempotency payload and staged media ID without triggering 409 or orphan R2 uploads.
+ */
+export async function executeIdempotentAttendanceSubmit(
+  params: IdempotentAttendanceSubmitParams,
+): Promise<IdempotentAttendanceSubmitOutcome> {
+  const uploadPhotoFn = params.uploadPhoto ?? uploadAttendancePhoto;
+  const submitFn = params.submit ?? submitAttendance;
+  const genId = params.generateEventId ?? generateSecureUuidV4;
+  const getNowIso = params.nowIso ?? (() => new Date().toISOString());
+
+  let snapshot: PendingAttendanceRetrySnapshot;
+  if (params.existingRetry) {
+    let mediaId = params.existingRetry.mediaId;
+    if (
+      mediaId === null &&
+      (params.proofMode === 'photo' || params.proofMode === 'biometric') &&
+      params.capturedPhotoDataUrl &&
+      !params.existingRetry.photoBypassReason
+    ) {
+      try {
+        const uploaded = await uploadPhotoFn({
+          companyId: params.companyId,
+          dataBase64: params.capturedPhotoDataUrl,
+        });
+        mediaId = uploaded.id;
+      } catch (err) {
+        return { ok: false, retrySnapshot: params.existingRetry, error: err };
+      }
+    }
+    snapshot = { ...params.existingRetry, mediaId };
+  } else {
+    const clientEventId = genId();
+    const clientTimestamp = getNowIso();
+    let mediaId: string | null = null;
+    if (
+      (params.proofMode === 'photo' || params.proofMode === 'biometric') &&
+      params.capturedPhotoDataUrl
+    ) {
+      try {
+        const uploaded = await uploadPhotoFn({
+          companyId: params.companyId,
+          dataBase64: params.capturedPhotoDataUrl,
+        });
+        mediaId = uploaded.id;
+      } catch (err) {
+        return { ok: false, retrySnapshot: null, error: err };
+      }
+    }
+
+    const trimmedReason = params.bypassReason.trim();
+    snapshot = {
+      clientEventId,
+      assignmentId: params.assignmentId,
+      attendanceType: params.attendanceType,
+      clientTimestamp,
+      lat: params.gps.lat,
+      lng: params.gps.lng,
+      accuracyM: params.gps.accuracyM,
+      gpsStatus: params.gps.status,
+      mediaId,
+      ...(mediaId ? {} : { photoBypassReason: trimmedReason }),
+      ...(params.proofMode === 'biometric' && params.verifiedDescriptor
+        ? { faceDescriptor: params.verifiedDescriptor, livenessPassed: true }
+        : {}),
+    };
+  }
+
+  try {
+    const result = await submitFn(snapshot);
+    return { ok: true, result };
+  } catch (err) {
+    const isNetwork = err instanceof ApiClientError && err.isNetworkError;
+    return {
+      ok: false,
+      retrySnapshot: isNetwork ? snapshot : null,
+      error: err,
+    };
+  }
 }

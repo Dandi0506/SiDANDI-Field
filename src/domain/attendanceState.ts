@@ -2,6 +2,7 @@ import type {
   AttendanceRecord,
   AttendanceType,
   BiometricExtensionSlot,
+  GpsStatus,
   OfflineAttendanceQueueItem,
   SyncBatchEventResult,
 } from '../types/attendance.ts';
@@ -321,6 +322,52 @@ export function formatGpsStatusLabel(status: string): string {
     default:
       return 'Lokasi Tidak Tersedia';
   }
+}
+
+export interface PendingAttendanceRetrySnapshot {
+  readonly clientEventId: string;
+  readonly assignmentId: string;
+  readonly attendanceType: AttendanceType;
+  readonly clientTimestamp: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly accuracyM: number | null;
+  readonly gpsStatus: GpsStatus;
+  readonly mediaId: string | null;
+  readonly photoBypassReason?: string;
+  readonly faceDescriptor?: ReadonlyArray<number> | null;
+  readonly livenessPassed?: boolean;
+}
+
+export function hasPendingOfflineAction(
+  queue: ReadonlyArray<OfflineAttendanceQueueItem>,
+  attendanceType: AttendanceType,
+  assignmentId?: string,
+): boolean {
+  return queue.some(
+    (item) =>
+      item.localStatus === 'pending_sync' &&
+      item.attendanceType === attendanceType &&
+      (assignmentId === undefined || item.assignmentId === assignmentId),
+  );
+}
+
+export function evaluateOfflineDuplicateGuard(options: {
+  readonly nextAction: AttendanceType | null;
+  readonly offlineQueue: ReadonlyArray<OfflineAttendanceQueueItem>;
+  readonly assignmentId?: string;
+}): { readonly blocked: boolean; readonly reason: string | null } {
+  if (!options.nextAction) {
+    return { blocked: false, reason: null };
+  }
+  if (hasPendingOfflineAction(options.offlineQueue, options.nextAction, options.assignmentId)) {
+    const actionLabel = options.nextAction === 'check_in' ? 'Absen Masuk' : 'Absen Pulang';
+    return {
+      blocked: true,
+      reason: `${actionLabel} sudah tersimpan di antrean offline. Kirim catatan tertunda terlebih dahulu saat sinyal kembali.`,
+    };
+  }
+  return { blocked: false, reason: null };
 }
 
 export function filterPendingOfflineQueue(

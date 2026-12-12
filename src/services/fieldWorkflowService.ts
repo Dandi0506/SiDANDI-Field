@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest } from '../api/httpClient.ts';
+import { ApiClientError, apiRequest, ensureFreshAccessToken } from '../api/httpClient.ts';
 import {
   FIELD_ATTENDANCES_PATH,
   parseAttendanceRecord,
@@ -6,7 +6,9 @@ import {
 import type {
   AttendanceRecord,
   DataCorrectionInput,
+  FieldSummarySnapshot,
   OperatorResubmitInput,
+  ReopenAttendanceInput,
   SubmitAttendanceResult,
   SubmitAttendanceReviewInput,
   SubmitTraditionalAttendanceInput,
@@ -17,6 +19,8 @@ import type { FieldAssignment, FieldUserIdentity } from '../types/field.ts';
 export const FIELD_ATTENDANCES_TRADITIONAL_PATH = '/api/v1/field/attendances/traditional';
 export const FIELD_ATTENDANCES_REVIEW_PATH = '/api/v1/field/attendances/review';
 export const FIELD_ATTENDANCES_CORRECT_PATH = '/api/v1/field/attendances/correct';
+export const FIELD_ATTENDANCES_REOPEN_PATH = '/api/v1/field/attendances/reopen';
+export const FIELD_SUMMARY_PATH = '/api/v1/field/summary';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -289,6 +293,7 @@ export function filterAuthorityCorrectionRecords(
  * without stripping other employees' rows so Operators/Supervisors/Admins can manage team records.
  */
 export async function fetchScopedAttendances(options?: {
+  readonly companyId?: string;
   readonly projectId?: number;
   readonly reviewStatus?: string;
   readonly attendanceSource?: string;
@@ -307,7 +312,10 @@ export async function fetchScopedAttendances(options?: {
   const query = params.toString();
   const path = query ? `${FIELD_ATTENDANCES_PATH}?${query}` : FIELD_ATTENDANCES_PATH;
 
-  const raw = await apiRequest<unknown>(path, { method: 'GET' });
+  const raw = await apiRequest<unknown>(path, {
+    method: 'GET',
+    ...(options?.companyId ? { companyId: options.companyId } : {}),
+  });
   if (!isRecord(raw) || raw['ok'] !== true || !Array.isArray(raw['items'])) {
     throw new ApiClientError(
       'Respons /api/v1/field/attendances tidak valid.',
@@ -366,10 +374,13 @@ async function executeWorkflowMutation(
   path: string,
   body: Readonly<Record<string, unknown>>,
   invalidMessage: string,
+  options?: { readonly companyId?: string | null },
 ): Promise<WorkflowMutationResult> {
+  await ensureFreshAccessToken();
   const raw = await apiRequest<unknown>(path, {
     method: 'POST',
     body,
+    ...(options?.companyId ? { companyId: options.companyId } : {}),
   });
 
   if (!isRecord(raw) || raw['ok'] !== true) {
@@ -421,4 +432,105 @@ export function submitDataCorrection(
     buildDataCorrectionPayload(input),
     'Respons koreksi absensi dari server tidak valid.',
   );
+}
+
+/**
+ * Filters finalized attendance records (`approved` or `rejected`) that an
+ * Admin/HR (`isOfficeAdmin`) can reopen back to `pending` via `/reopen`.
+ */
+export function filterReopenableAttendances(
+  records: ReadonlyArray<AttendanceRecord>,
+): ReadonlyArray<AttendanceRecord> {
+  return records.filter(
+    (rec) => rec.review_status === 'approved' || rec.review_status === 'rejected',
+  );
+}
+
+/**
+ * Reopens a finalized (`approved` or `rejected`) attendance record (`POST /api/v1/field/attendances/reopen`)
+ * for Admin/HR governance, strictly enforcing pre-flight token refresh and `X-Company-Id`.
+ */
+export function reopenAttendanceRecord(
+  input: ReopenAttendanceInput,
+): Promise<WorkflowMutationResult> {
+  const attendanceId = input.attendanceId.trim();
+  const reason = input.reason.trim();
+  if (!attendanceId) {
+    return Promise.reject(
+      new ApiClientError('ID absensi wajib tersedia untuk membuka ulang.', 400, 'VALIDATION_ERROR'),
+    );
+  }
+  if (!reason) {
+    return Promise.reject(
+      new ApiClientError('Alasan buka ulang status wajib diisi.', 400, 'VALIDATION_ERROR'),
+    );
+  }
+  return executeWorkflowMutation(
+    FIELD_ATTENDANCES_REOPEN_PATH,
+    { attendanceId, reason },
+    'Respons buka ulang absensi dari server tidak valid.',
+    input.companyId ? { companyId: input.companyId } : undefined,
+  );
+}
+
+function asNonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.trunc(value)
+    : 0;
+}
+
+/**
+ * Fetches Admin/HR attendance & timesheet summary (`GET /api/v1/field/summary`),
+ * preserving Owner Decision D3 separation between `recognized` and `legacy`.
+ */
+export async function fetchFieldSummary(options?: {
+  readonly from?: string;
+  readonly to?: string;
+  readonly companyId?: string;
+}): Promise<FieldSummarySnapshot> {
+  const params = new URLSearchParams();
+  if (options?.from) params.set('from', options.from.trim());
+  if (options?.to) params.set('to', options.to.trim());
+  const query = params.toString();
+  const path = query ? `${FIELD_SUMMARY_PATH}?${query}` : FIELD_SUMMARY_PATH;
+
+  const raw = await apiRequest<unknown>(path, {
+    method: 'GET',
+    ...(options?.companyId ? { companyId: options.companyId } : {}),
+  });
+
+  if (!isRecord(raw) || raw['ok'] !== true || !isRecord(raw['summary'])) {
+    throw new ApiClientError(
+      'Respons /api/v1/field/summary tidak valid.',
+      502,
+      'INVALID_SUMMARY_RESPONSE',
+    );
+  }
+
+  const s = raw['summary'];
+  const rawBreakdown = isRecord(s['attendanceBreakdown']) ? s['attendanceBreakdown'] : {};
+  const rawByStatus = isRecord(rawBreakdown['byReviewStatus'])
+    ? rawBreakdown['byReviewStatus']
+    : {};
+  const byReviewStatus: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawByStatus)) {
+    byReviewStatus[k] = asNonNegativeInt(v);
+  }
+
+  return {
+    checkIns: asNonNegativeInt(s['checkIns']),
+    checkOuts: asNonNegativeInt(s['checkOuts']),
+    attendanceBreakdown: {
+      recognized: asNonNegativeInt(rawBreakdown['recognized']),
+      pending: asNonNegativeInt(rawBreakdown['pending']),
+      rejected: asNonNegativeInt(rawBreakdown['rejected']),
+      legacy: asNonNegativeInt(rawBreakdown['legacy']),
+      byReviewStatus,
+    },
+    timesheetsDraft: asNonNegativeInt(s['timesheetsDraft']),
+    timesheetsSubmitted: asNonNegativeInt(s['timesheetsSubmitted']),
+    timesheetsApproved: asNonNegativeInt(s['timesheetsApproved']),
+    timesheetsRejected: asNonNegativeInt(s['timesheetsRejected']),
+    totalMinutes: asNonNegativeInt(s['totalMinutes']),
+  };
 }
