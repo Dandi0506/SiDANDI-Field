@@ -223,24 +223,36 @@ export async function startTwoFactorSetup(): Promise<TwoFactorSetupPayload> {
 
 /**
  * Confirms TOTP 6-digit verification code on `POST /api/profile/2fa/verify`
- * and promotes the active session from `2fa_setup_only` to `full`.
+ * and promotes the active session from `2fa_setup_only` to `full` using the
+ * newly minted Field token & accessExpiresAt returned by the server.
  */
 export async function verifyTwoFactorSetup(code: string): Promise<void> {
   const cleanCode = code.replace(/\s+/g, '').trim();
-  const data = await apiRequest<{ readonly ok?: unknown; readonly scope?: unknown }>(
-    '/api/profile/2fa/verify',
-    {
-      method: 'POST',
-      body: { code: cleanCode },
-      skipRefresh: true,
-    },
-  );
+  const data = await apiRequest<{
+    readonly ok?: unknown;
+    readonly scope?: unknown;
+    readonly token?: unknown;
+    readonly accessExpiresAt?: unknown;
+  }>('/api/profile/2fa/verify', {
+    method: 'POST',
+    body: { code: cleanCode },
+    skipRefresh: true,
+  });
   if (data?.ok !== true) {
     throw new ApiClientError(
       'Verifikasi 2FA gagal dikonfirmasi oleh server.',
       400,
       'TWO_FA_VERIFY_FAILED',
     );
+  }
+  const nextToken = typeof data.token === 'string' ? data.token.trim() : '';
+  const nextExp = typeof data.accessExpiresAt === 'string' ? data.accessExpiresAt.trim() : '';
+  if (nextToken && nextExp && Number.isFinite(Date.parse(nextExp))) {
+    tokenStore.upgradeAfterTwoFactorSetup({
+      accessToken: nextToken,
+      accessExpiresAt: nextExp,
+    });
+    return;
   }
   tokenStore.dismissRequires2faSetup();
 }

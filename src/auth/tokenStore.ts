@@ -115,6 +115,28 @@ export class InMemoryTokenStore {
     this.commit();
   }
 
+  upgradeAfterTwoFactorSetup(payload: {
+    readonly accessToken: string;
+    readonly accessExpiresAt: string;
+  }): void {
+    const cleanToken = payload.accessToken.trim();
+    const expMs = Date.parse(payload.accessExpiresAt.trim());
+    if (!cleanToken) {
+      throw new Error('Access token baru tidak boleh kosong.');
+    }
+    if (!Number.isFinite(expMs)) {
+      throw new Error('accessExpiresAt harus berupa timestamp ISO-8601 yang valid.');
+    }
+    this.accessToken = cleanToken;
+    this.accessExpiresAtIso = new Date(expMs).toISOString();
+    this.accessExpiresAtMs = expMs;
+    this.requires2faSetup = false;
+    this.scope = 'full';
+    this.status = 'authenticated';
+    this.lastError = null;
+    this.commit();
+  }
+
   setStatus(status: AuthBoundaryStatus, lastError: string | null = null): void {
     if (status === 'unauthenticated' || status === 'idle' || status === 'not-connected') {
       this.accessToken = null;

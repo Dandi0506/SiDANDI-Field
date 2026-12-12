@@ -6,6 +6,7 @@ import {
 import type {
   AttendanceRecord,
   DataCorrectionInput,
+  FieldSummaryBucket,
   FieldSummarySnapshot,
   OperatorResubmitInput,
   ReopenAttendanceInput,
@@ -279,6 +280,18 @@ export function filterSupervisorReviewQueue(
 }
 
 /**
+ * Filters `pending` attendance records belonging to an active `review_reopen` cycle
+ * where Admin/HR is allowed to perform `data_correction` (`OOD-FE-2 = Option A`).
+ */
+export function filterAdminReopenedCorrectionRecords(
+  records: ReadonlyArray<AttendanceRecord>,
+): ReadonlyArray<AttendanceRecord> {
+  return records.filter(
+    (rec) => rec.review_status === 'pending' && rec.has_active_reopen_cycle === true,
+  );
+}
+
+/**
  * Filters authoritative attendance records (`recorded_by_authority`) eligible for
  * Supervisor `data_correction` within `OOD-3.2-2` Option A bounds.
  */
@@ -301,6 +314,7 @@ export async function fetchScopedAttendances(options?: {
   readonly to?: string;
 }): Promise<ReadonlyArray<AttendanceRecord>> {
   const params = new URLSearchParams();
+  if (options?.companyId?.trim()) params.set('companyId', options.companyId.trim().toLowerCase());
   if (options?.projectId !== undefined && options.projectId > 0) {
     params.set('projectId', String(options.projectId));
   }
@@ -431,6 +445,7 @@ export function submitDataCorrection(
     FIELD_ATTENDANCES_CORRECT_PATH,
     buildDataCorrectionPayload(input),
     'Respons koreksi absensi dari server tidak valid.',
+    input.companyId ? { companyId: input.companyId } : undefined,
   );
 }
 
@@ -479,6 +494,18 @@ function asNonNegativeInt(value: unknown): number {
     : 0;
 }
 
+function parseSummaryBucket(value: unknown): FieldSummaryBucket {
+  if (isRecord(value)) {
+    return {
+      total: asNonNegativeInt(value['total']),
+      checkIns: asNonNegativeInt(value['checkIns']),
+      checkOuts: asNonNegativeInt(value['checkOuts']),
+    };
+  }
+  const n = asNonNegativeInt(value);
+  return { total: n, checkIns: 0, checkOuts: 0 };
+}
+
 /**
  * Fetches Admin/HR attendance & timesheet summary (`GET /api/v1/field/summary`),
  * preserving Owner Decision D3 separation between `recognized` and `legacy`.
@@ -489,6 +516,7 @@ export async function fetchFieldSummary(options?: {
   readonly companyId?: string;
 }): Promise<FieldSummarySnapshot> {
   const params = new URLSearchParams();
+  if (options?.companyId?.trim()) params.set('companyId', options.companyId.trim().toLowerCase());
   if (options?.from) params.set('from', options.from.trim());
   if (options?.to) params.set('to', options.to.trim());
   const query = params.toString();
@@ -521,10 +549,10 @@ export async function fetchFieldSummary(options?: {
     checkIns: asNonNegativeInt(s['checkIns']),
     checkOuts: asNonNegativeInt(s['checkOuts']),
     attendanceBreakdown: {
-      recognized: asNonNegativeInt(rawBreakdown['recognized']),
-      pending: asNonNegativeInt(rawBreakdown['pending']),
-      rejected: asNonNegativeInt(rawBreakdown['rejected']),
-      legacy: asNonNegativeInt(rawBreakdown['legacy']),
+      recognized: parseSummaryBucket(rawBreakdown['recognized']),
+      pending: parseSummaryBucket(rawBreakdown['pending']),
+      rejected: parseSummaryBucket(rawBreakdown['rejected']),
+      legacy: parseSummaryBucket(rawBreakdown['legacy']),
       byReviewStatus,
     },
     timesheetsDraft: asNonNegativeInt(s['timesheetsDraft']),

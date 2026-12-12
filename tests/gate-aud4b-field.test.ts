@@ -400,7 +400,13 @@ describe('Gate AUD-4B — X-Company-Id, Logout CSRF, and 2FA Setup Gate [FIELD-S
           summary: {
             checkIns: 2,
             checkOuts: 2,
-            attendanceBreakdown: { recognized: 2, pending: 0, rejected: 0, legacy: 1, byReviewStatus: {} },
+            attendanceBreakdown: {
+              recognized: { total: 2, checkIns: 1, checkOuts: 1 },
+              pending: { total: 0, checkIns: 0, checkOuts: 0 },
+              rejected: { total: 0, checkIns: 0, checkOuts: 0 },
+              legacy: { total: 1, checkIns: 1, checkOuts: 0 },
+              byReviewStatus: {},
+            },
             timesheetsDraft: 0,
             timesheetsSubmitted: 1,
             timesheetsApproved: 1,
@@ -448,7 +454,13 @@ describe('Gate AUD-4B — X-Company-Id, Logout CSRF, and 2FA Setup Gate [FIELD-S
         });
       }
       if (url === '/api/profile/2fa/verify') {
-        return jsonResponse({ ok: true, enabled: true, scope: 'full' });
+        return jsonResponse({
+          ok: true,
+          enabled: true,
+          scope: 'full',
+          token: 'full-field-jwt',
+          accessExpiresAt: '2099-01-01T00:00:00.000Z',
+        });
       }
       return jsonResponse({ ok: true });
     }) as typeof fetch;
@@ -466,7 +478,8 @@ describe('Gate AUD-4B — X-Company-Id, Logout CSRF, and 2FA Setup Gate [FIELD-S
     await verifyTwoFactorSetup('123456');
     assert.equal(tokenStore.getSnapshot().requires2faSetup, false);
     assert.equal(tokenStore.getSnapshot().scope, 'full');
-    assert.equal(tokenStore.getAccessToken(), 'setup-only-jwt');
+    assert.equal(tokenStore.getAccessToken(), 'full-field-jwt');
+    assert.equal(tokenStore.getSnapshot().accessExpiresAt, '2099-01-01T00:00:00.000Z');
   });
 
   it('transitions active session into 2FA gate on 403 TWO_FA_SETUP_REQUIRED', async () => {
@@ -538,10 +551,10 @@ describe('Gate AUD-4B — Admin/HR UI, Route, D3 Legacy Separation [FE-4]', () =
       checkIns: 10,
       checkOuts: 9,
       attendanceBreakdown: {
-        recognized: 15,
-        pending: 3,
-        rejected: 1,
-        legacy: 22,
+        recognized: { total: 15, checkIns: 8, checkOuts: 7 },
+        pending: { total: 3, checkIns: 2, checkOuts: 1 },
+        rejected: { total: 1, checkIns: 1, checkOuts: 0 },
+        legacy: { total: 22, checkIns: 12, checkOuts: 10 },
         byReviewStatus: { approved: 10, auto_verified: 5, pending: 3, rejected: 1, legacy_recorded: 22 },
       },
       timesheetsDraft: 2,

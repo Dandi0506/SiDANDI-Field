@@ -11,11 +11,14 @@ import {
 } from '../domain/attendanceState.ts';
 import { mapFieldErrorToUx, type FieldErrorUx } from '../domain/fieldErrors.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
+import { SupervisorCorrectionCard } from '../components/SupervisorCorrectionCard.tsx';
 import {
   fetchFieldSummary,
   fetchScopedAttendances,
+  filterAdminReopenedCorrectionRecords,
   filterReopenableAttendances,
   reopenAttendanceRecord,
+  submitDataCorrection,
 } from '../services/fieldWorkflowService.ts';
 import type { AttendanceRecord, FieldSummarySnapshot } from '../types/attendance.ts';
 
@@ -28,6 +31,7 @@ export interface AdminHrPageProps {
   readonly loadSummary?: typeof fetchFieldSummary;
   readonly loadAttendances?: typeof fetchScopedAttendances;
   readonly submitReopen?: typeof reopenAttendanceRecord;
+  readonly submitCorrection?: typeof submitDataCorrection;
 }
 
 type ReopenStatusFilter = 'all' | 'approved' | 'rejected';
@@ -73,6 +77,7 @@ export function AdminHrPage({
   loadSummary = fetchFieldSummary,
   loadAttendances = fetchScopedAttendances,
   submitReopen = reopenAttendanceRecord,
+  submitCorrection = submitDataCorrection,
 }: AdminHrPageProps) {
   const { phase, identity, selectedAssignment } = fieldContext;
   const authorized = canAccessAdminPanel(identity);
@@ -82,13 +87,24 @@ export function AdminHrPage({
   const [toDate, setToDate] = useState<string>(todayYmd);
 
   const membershipCompanies = identity?.memberships ?? [];
+  const adminMembershipCompanies = membershipCompanies.filter((m) => {
+    const eff = m.effectiveRole.trim().toLowerCase();
+    return eff === 'admin' || eff === 'dev';
+  });
+  const selectableCompanies =
+    adminMembershipCompanies.length > 0 ? adminMembershipCompanies : [];
+  const assignmentCompanyIsAdmin =
+    selectedAssignment !== null &&
+    selectableCompanies.some((m) => m.companyId === selectedAssignment.company_id);
   const defaultCompany =
-    selectedAssignment?.company_id ??
-    membershipCompanies[0]?.companyId ??
+    (assignmentCompanyIsAdmin && selectedAssignment ? selectedAssignment.company_id : '') ||
+    selectableCompanies[0]?.companyId ||
     '';
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(defaultCompany);
 
-  const activeCompanyId = selectedCompanyId || defaultCompany;
+  const activeCompanyId = selectableCompanies.some((m) => m.companyId === selectedCompanyId)
+    ? selectedCompanyId
+    : defaultCompany;
 
   const hasInitialData = initialSummary !== undefined || initialAttendances !== undefined;
   const [loading, setLoading] = useState<boolean>(() => !hasInitialData && isOnline);
@@ -97,6 +113,9 @@ export function AdminHrPage({
   const [reopenableRecords, setReopenableRecords] = useState<ReadonlyArray<AttendanceRecord>>(
     () => (initialAttendances ? filterReopenableAttendances(initialAttendances) : []),
   );
+  const [reopenedCorrectionRecords, setReopenedCorrectionRecords] = useState<
+    ReadonlyArray<AttendanceRecord>
+  >(() => (initialAttendances ? filterAdminReopenedCorrectionRecords(initialAttendances) : []));
 
   const [statusFilter, setStatusFilter] = useState<ReopenStatusFilter>('all');
   const [activeReopenId, setActiveReopenId] = useState<string | null>(null);
@@ -104,6 +123,11 @@ export function AdminHrPage({
   const [busyReopenId, setBusyReopenId] = useState<string | null>(null);
   const [reopenErrors, setReopenErrors] = useState<Readonly<Record<string, FieldErrorUx>>>({});
   const [reopenSuccess, setReopenSuccess] = useState<string | null>(null);
+  const [busyCorrectionId, setBusyCorrectionId] = useState<string | null>(null);
+  const [correctionErrors, setCorrectionErrors] = useState<Readonly<Record<string, FieldErrorUx>>>(
+    {},
+  );
+  const [correctionSuccess, setCorrectionSuccess] = useState<string | null>(null);
 
   const refreshAdminData = useCallback(async () => {
     if (!authorized || !isOnline) return;
@@ -125,6 +149,7 @@ export function AdminHrPage({
       ]);
       setSummary(summaryRes);
       setReopenableRecords(filterReopenableAttendances(attendancesRes));
+      setReopenedCorrectionRecords(filterAdminReopenedCorrectionRecords(attendancesRes));
     } catch (err) {
       setLoadError(mapAdminError(err, 'Gagal memuat ringkasan Admin/HR.'));
     } finally {
@@ -153,6 +178,7 @@ export function AdminHrPage({
         setLoadError(null);
         setSummary(summaryRes);
         setReopenableRecords(filterReopenableAttendances(attendancesRes));
+        setReopenedCorrectionRecords(filterAdminReopenedCorrectionRecords(attendancesRes));
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -293,6 +319,38 @@ export function AdminHrPage({
     }
   };
 
+  const handleSubmitReopenCorrection = async (input: {
+    readonly attendanceId: string;
+    readonly expectedRevisionNo: number;
+    readonly reason: string;
+    readonly clientTimestamp?: string;
+    readonly sourceReference?: string;
+  }): Promise<boolean> => {
+    if (!isOnline || busyCorrectionId !== null) return false;
+    setBusyCorrectionId(input.attendanceId);
+    setCorrectionSuccess(null);
+    setCorrectionErrors((prev) => {
+      const next = { ...prev };
+      delete next[input.attendanceId];
+      return next;
+    });
+    try {
+      await submitCorrection({
+        ...input,
+        ...(activeCompanyId ? { companyId: activeCompanyId } : {}),
+      });
+      setCorrectionSuccess('Koreksi data kehadiran pada siklus buka ulang berhasil disimpan.');
+      await refreshAdminData();
+      return true;
+    } catch (err) {
+      const ux = mapAdminError(err, 'Gagal menyimpan koreksi data kehadiran.');
+      setCorrectionErrors((prev) => ({ ...prev, [input.attendanceId]: ux }));
+      return false;
+    } finally {
+      setBusyCorrectionId(null);
+    }
+  };
+
   const approvedCount = reopenableRecords.filter((r) => r.review_status === 'approved').length;
   const rejectedCount = reopenableRecords.filter((r) => r.review_status === 'rejected').length;
   const visibleRecords =
@@ -304,10 +362,10 @@ export function AdminHrPage({
     summary !== null &&
     summary.checkIns === 0 &&
     summary.checkOuts === 0 &&
-    summary.attendanceBreakdown.recognized === 0 &&
-    summary.attendanceBreakdown.pending === 0 &&
-    summary.attendanceBreakdown.rejected === 0 &&
-    summary.attendanceBreakdown.legacy === 0 &&
+    summary.attendanceBreakdown.recognized.total === 0 &&
+    summary.attendanceBreakdown.pending.total === 0 &&
+    summary.attendanceBreakdown.rejected.total === 0 &&
+    summary.attendanceBreakdown.legacy.total === 0 &&
     summary.timesheetsDraft === 0 &&
     summary.timesheetsSubmitted === 0 &&
     summary.timesheetsApproved === 0 &&
@@ -352,16 +410,16 @@ export function AdminHrPage({
         </div>
 
         <div className="admin-filter-grid">
-          {membershipCompanies.length > 1 ? (
+          {selectableCompanies.length > 1 ? (
             <label className="form-field">
               <span className="form-label">Perusahaan</span>
               <select
                 className="attendance__select"
                 value={activeCompanyId}
-                disabled={loading || busyReopenId !== null}
+                disabled={loading || busyReopenId !== null || busyCorrectionId !== null}
                 onChange={(e) => setSelectedCompanyId(e.target.value)}
               >
-                {membershipCompanies.map((m) => (
+                {selectableCompanies.map((m) => (
                   <option key={m.companyId} value={m.companyId}>
                     {m.code.toUpperCase()} — {m.name} ({m.effectiveRole})
                   </option>
@@ -434,25 +492,32 @@ export function AdminHrPage({
               <div className="admin-kpi-card">
                 <span className="admin-kpi-card__label">Diakui (Recognized)</span>
                 <strong className="admin-kpi-card__value">
-                  {summary.attendanceBreakdown.recognized}
+                  {summary.attendanceBreakdown.recognized.total}
                 </strong>
                 <span className="admin-kpi-card__hint">
-                  Absen digital &amp; catatan yang disetujui
+                  {summary.attendanceBreakdown.recognized.checkIns} masuk ·{' '}
+                  {summary.attendanceBreakdown.recognized.checkOuts} pulang
                 </span>
               </div>
               <div className="admin-kpi-card">
                 <span className="admin-kpi-card__label">Menunggu Review</span>
                 <strong className="admin-kpi-card__value">
-                  {summary.attendanceBreakdown.pending}
+                  {summary.attendanceBreakdown.pending.total}
                 </strong>
-                <span className="admin-kpi-card__hint">Perlu keputusan Supervisor</span>
+                <span className="admin-kpi-card__hint">
+                  {summary.attendanceBreakdown.pending.checkIns} masuk ·{' '}
+                  {summary.attendanceBreakdown.pending.checkOuts} pulang (perlu Supervisor)
+                </span>
               </div>
               <div className="admin-kpi-card">
                 <span className="admin-kpi-card__label">Ditolak</span>
                 <strong className="admin-kpi-card__value">
-                  {summary.attendanceBreakdown.rejected}
+                  {summary.attendanceBreakdown.rejected.total}
                 </strong>
-                <span className="admin-kpi-card__hint">Dapat dibuka ulang Admin/HR</span>
+                <span className="admin-kpi-card__hint">
+                  {summary.attendanceBreakdown.rejected.checkIns} masuk ·{' '}
+                  {summary.attendanceBreakdown.rejected.checkOuts} pulang
+                </span>
               </div>
               <div
                 className="admin-kpi-card admin-kpi-card--legacy"
@@ -460,10 +525,11 @@ export function AdminHrPage({
               >
                 <span className="admin-kpi-card__label">Data Legacy (Terpisah)</span>
                 <strong className="admin-kpi-card__value">
-                  {summary.attendanceBreakdown.legacy}
+                  {summary.attendanceBreakdown.legacy.total}
                 </strong>
                 <span className="admin-kpi-card__hint">
-                  Dipisah dari Diakui — arsip historis pra-lapangan
+                  Dipisah dari Diakui ({summary.attendanceBreakdown.legacy.checkIns} masuk ·{' '}
+                  {summary.attendanceBreakdown.legacy.checkOuts} pulang)
                 </span>
               </div>
             </div>
@@ -651,6 +717,50 @@ export function AdminHrPage({
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      <section className="card" aria-labelledby="admin-reopen-correction-heading">
+        <div className="section-head">
+          <h2 id="admin-reopen-correction-heading" className="card__title">
+            Koreksi Data Siklus Buka Ulang ({reopenedCorrectionRecords.length})
+          </h2>
+          <StatusBadge label="Buka Ulang Aktif" tone="info" />
+        </div>
+        <p className="card__desc">
+          Catatan berstatus <strong>Menunggu Review</strong> dari siklus <strong>Buka Ulang</strong>{' '}
+          aktif yang dapat dikoreksi jam atau referensi buku hadirnya oleh Admin/HR.
+        </p>
+
+        {correctionSuccess ? (
+          <div className="alert alert--ok" role="status">
+            {correctionSuccess}
+          </div>
+        ) : null}
+
+        {loading && reopenedCorrectionRecords.length === 0 ? (
+          <div aria-busy="true" aria-label="Memuat daftar koreksi siklus buka ulang">
+            <TeamListSkeleton count={1} />
+          </div>
+        ) : reopenedCorrectionRecords.length === 0 ? (
+          <p className="empty-state__desc" role="status">
+            Tidak ada catatan absensi dalam siklus buka ulang aktif pada rentang tanggal ini.
+          </p>
+        ) : (
+          <ul className="assignment-list">
+            {reopenedCorrectionRecords.map((rec) => (
+              <SupervisorCorrectionCard
+                key={rec.id}
+                record={rec}
+                isOnline={isOnline}
+                isBusy={busyCorrectionId === rec.id}
+                anyBusy={busyCorrectionId !== null || busyReopenId !== null}
+                itemError={correctionErrors[rec.id] ?? null}
+                onSubmitCorrection={handleSubmitReopenCorrection}
+                onReloadLatest={refreshAdminData}
+              />
+            ))}
           </ul>
         )}
       </section>

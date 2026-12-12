@@ -129,6 +129,7 @@ export function parseAttendanceRecord(raw: unknown): AttendanceRecord | null {
     source_reference: asOptionalString(raw['source_reference']),
     paired_check_in_rejected: pairedCheckInRejected,
     derived_warnings: derivedWarnings,
+    has_active_reopen_cycle: raw['has_active_reopen_cycle'] === true,
     project_code: asOptionalString(raw['project_code']),
     project_name: asOptionalString(raw['project_name']),
     recorded_by: asOptionalString(raw['recorded_by']),

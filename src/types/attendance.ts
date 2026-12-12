@@ -81,6 +81,7 @@ export interface AttendanceRecord {
   readonly source_reference?: string | null;
   readonly paired_check_in_rejected?: boolean;
   readonly derived_warnings?: ReadonlyArray<string>;
+  readonly has_active_reopen_cycle?: boolean | null;
   readonly project_code?: string | null;
   readonly project_name?: string | null;
   readonly recorded_by?: string | null;
@@ -154,6 +155,7 @@ export interface DataCorrectionInput {
   readonly reason: string;
   readonly clientTimestamp?: string;
   readonly sourceReference?: string;
+  readonly companyId?: string;
 }
 
 export interface WorkflowMutationResult {
@@ -167,11 +169,17 @@ export interface ReopenAttendanceInput {
   readonly companyId?: string;
 }
 
+export interface FieldSummaryBucket {
+  readonly total: number;
+  readonly checkIns: number;
+  readonly checkOuts: number;
+}
+
 export interface FieldSummaryAttendanceBreakdown {
-  readonly recognized: number;
-  readonly pending: number;
-  readonly rejected: number;
-  readonly legacy: number;
+  readonly recognized: FieldSummaryBucket;
+  readonly pending: FieldSummaryBucket;
+  readonly rejected: FieldSummaryBucket;
+  readonly legacy: FieldSummaryBucket;
   readonly byReviewStatus: Readonly<Record<string, number>>;
 }
 
