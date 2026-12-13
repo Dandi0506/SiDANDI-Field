@@ -165,7 +165,7 @@ describe('Gate AUDIT-1 (SiDANDI-Field) — Summary Contract, 2FA Upgrade, Admin 
     const records: AttendanceRecord[] = [rawReopened, rawPlainPending];
     const filteredReopen = filterAdminReopenedCorrectionRecords(records);
     assert.equal(filteredReopen.length, 1);
-    assert.equal(filteredReopen[0].id, 'att-reopened-1');
+    assert.equal(filteredReopen[0]?.id, 'att-reopened-1');
 
     const summary: FieldSummarySnapshot = {
       checkIns: 8,
@@ -250,12 +250,14 @@ describe('Gate AUDIT-1 (SiDANDI-Field) — Summary Contract, 2FA Upgrade, Admin 
       scope: 'full',
       requires2faSetup: false,
     });
-    let sentCompanyHeader: string | null = null;
-    let sentBody: Record<string, unknown> | null = null;
+    const captured: { companyHeader: string | null; body: Record<string, unknown> | null } = {
+      companyHeader: null,
+      body: null,
+    };
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       assert.equal(String(input), FIELD_ATTENDANCES_CORRECT_PATH);
-      sentCompanyHeader = new Headers(init?.headers).get('X-Company-Id');
-      sentBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      captured.companyHeader = new Headers(init?.headers).get('X-Company-Id');
+      captured.body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
       return jsonResponse({ ok: true, record: null });
     }) as typeof fetch;
 
@@ -266,9 +268,9 @@ describe('Gate AUDIT-1 (SiDANDI-Field) — Summary Contract, 2FA Upgrade, Admin 
       sourceReference: 'Buku Hadir Hal. 3',
       companyId: 'nkp',
     });
-    assert.equal(sentCompanyHeader, 'nkp');
-    assert.equal(sentBody?.mode, 'data_correction');
-    assert.equal(sentBody?.expectedRevisionNo, 2);
+    assert.equal(captured.companyHeader, 'nkp');
+    assert.equal(captured.body?.mode, 'data_correction');
+    assert.equal(captured.body?.expectedRevisionNo, 2);
 
     // Quick Strict CSP check on modified Field files
     const adminHrSrc = await fs.readFile(path.resolve(process.cwd(), 'src/pages/AdminHrPage.tsx'), 'utf8');

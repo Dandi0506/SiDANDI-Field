@@ -14,8 +14,8 @@
   /* Tipografi & hairline lembut tanpa kotak kaku */
   --color-sand: #CBD5E1;
   --color-text: #0F172A;
-  --color-text-muted: #64748B;
-  --color-text-subtle: #94A3B8;
+  --color-text-muted: #475569;
+  --color-text-subtle: #526075;
   --color-border: rgba(15, 23, 42, 0.075);
   --color-border-strong: rgba(15, 23, 42, 0.15);
   --color-input-bg: rgba(15, 23, 42, 0.042);
@@ -35,18 +35,18 @@
   --color-cta-hover: #1E293B;
   --color-cta-ink: #FFFFFF;
 
-  /* Semantik status kontras tinggi selaras SiDANDI Main */
-  --color-ok-bg: rgba(16, 185, 129, 0.10);
-  --color-ok-bd: rgba(16, 185, 129, 0.28);
-  --color-ok-text: #059669;
+  /* Semantik status kontras tinggi WCAG AA outdoor (>= 4.5:1) */
+  --color-ok-bg: rgba(16, 185, 129, 0.12);
+  --color-ok-bd: rgba(16, 185, 129, 0.30);
+  --color-ok-text: #047857;
 
-  --color-warn-bg: rgba(245, 158, 11, 0.11);
-  --color-warn-bd: rgba(245, 158, 11, 0.30);
-  --color-warn-text: #D97706;
+  --color-warn-bg: rgba(245, 158, 11, 0.14);
+  --color-warn-bd: rgba(245, 158, 11, 0.34);
+  --color-warn-text: #92400E;
 
-  --color-err-bg: rgba(239, 68, 68, 0.09);
-  --color-err-bd: rgba(239, 68, 68, 0.26);
-  --color-err-text: #DC2626;
+  --color-err-bg: rgba(239, 68, 68, 0.11);
+  --color-err-bd: rgba(239, 68, 68, 0.28);
+  --color-err-text: #B91C1C;
   --color-err-solid: #DC2626;
   --color-err-solid-hover: #B91C1C;
 

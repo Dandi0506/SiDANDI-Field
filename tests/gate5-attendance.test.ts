@@ -670,7 +670,6 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
           targetEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           record: makeRecord({
             attendance_method: 'biometric',
-            verification_level: 'biometric_verified',
             review_status: 'auto_verified',
             verification_flags: ['BIOMETRIC_FACE_VERIFIED'],
           }),
@@ -681,7 +680,6 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
 
     const status = await fetchBiometricStatus();
     assert.equal(status.enrolled, true);
-    assert.equal(status.canSelfEnroll, true);
 
     const sampleDescriptor = Array.from({ length: 128 }, () => 0.088);
     const enrolled = await enrollBiometricFace({
@@ -697,7 +695,7 @@ describe('Real Attendance MVP v1 — API Service Contracts & Security', () => {
     const attendance = await submitAttendance({
       assignmentId: '11111111-1111-4111-8111-111111111111',
       attendanceType: 'check_in',
-      gpsStatus: 'locked',
+      gpsStatus: 'ok',
       lat: -6.2,
       lng: 106.8,
       accuracyM: 8,

@@ -101,11 +101,15 @@ export async function verifyAndExtractFaceFromVideo(
     scoreThreshold: DETECTOR_SCORE_THRESHOLD,
   });
 
-  const detectFrame = () =>
+  // HIGH-FLD-07: gunakan detector + landmark ringan selama loop liveness;
+  // jalankan ResNet descriptor extraction (6.3 MB) hanya SEKALI setelah liveness lulus.
+  const detectLandmarksOnly = () =>
+    faceapi.detectAllFaces(video, options).withFaceLandmarks(true);
+  const detectWithDescriptor = () =>
     faceapi.detectAllFaces(video, options).withFaceLandmarks(true).withFaceDescriptors();
 
   onProgress?.('Mencari posisi wajah…');
-  const firstDetections = await detectFrame();
+  const firstDetections = await detectLandmarksOnly();
   const base = firstDetections[0];
   if (!base) {
     throw new Error('Wajah belum terlihat jelas. Posisikan wajah di tengah bingkai dengan cahaya cukup.');
@@ -125,12 +129,11 @@ export async function verifyAndExtractFaceFromVideo(
   onProgress?.('Kedipkan mata atau gerakkan kepala sedikit…');
 
   let livenessDetected = false;
-  let finalDescriptor: number[] = Array.from(base.descriptor, (v) => Number(v));
   const deadline = Date.now() + 4200;
 
   while (Date.now() < deadline) {
     await new Promise((resolve) => window.setTimeout(resolve, 220));
-    const nextDetections = await detectFrame();
+    const nextDetections = await detectLandmarksOnly();
     const curr = nextDetections[0];
     if (nextDetections.length !== 1 || !curr) continue;
     const currLeftEye = curr.landmarks.getLeftEye();
@@ -147,7 +150,6 @@ export async function verifyAndExtractFaceFromVideo(
 
     if (blinkDelta >= 0.032 || moveDelta >= 0.028) {
       livenessDetected = true;
-      finalDescriptor = Array.from(curr.descriptor, (v) => Number(v));
       break;
     }
   }
@@ -159,6 +161,14 @@ export async function verifyAndExtractFaceFromVideo(
   }
 
   onProgress?.('Wajah terdeteksi. Menyelesaikan verifikasi…');
+  const finalDetections = await detectWithDescriptor();
+  const verified = finalDetections[0];
+  if (finalDetections.length !== 1 || !verified) {
+    throw new Error(
+      'Wajah bergeser saat verifikasi akhir. Posisikan wajah kembali di tengah bingkai lalu coba lagi.',
+    );
+  }
+  const finalDescriptor: number[] = Array.from(verified.descriptor, (v) => Number(v));
   const photoDataUrl = captureSnapshotDataUrl(video);
   return {
     descriptor: finalDescriptor,

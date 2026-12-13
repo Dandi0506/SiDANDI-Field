@@ -168,6 +168,7 @@ export function deriveTodayAttendanceSummary(
   records: ReadonlyArray<AttendanceRecord>,
   assignment: Pick<FieldAssignment, 'id' | 'project_timezone'>,
   now: Date = new Date(),
+  offlineQueue: ReadonlyArray<OfflineAttendanceQueueItem> = [],
 ): TodayAttendanceSummary {
   const tz = assignment.project_timezone || 'Asia/Jakarta';
   const workDate = getProjectLocalDateYmd(now, tz) ?? '';
@@ -197,7 +198,36 @@ export function deriveTodayAttendanceSummary(
   const todayCheckOut =
     scoped.find((r) => r.work_date === workDate && r.attendance_type === 'check_out') ?? null;
 
+  // OOD-FIELD-OFFLINE-STATE-MACHINE (HIGH-FLD-04): dukung offline check_in -> check_out <= 18 jam
+  const pendingOfflineForAssignment = offlineQueue.filter(
+    (item) =>
+      item.localStatus === 'pending_sync' &&
+      item.assignmentId === assignment.id &&
+      Date.parse(item.clientTimestamp) >= cutoffMs,
+  );
+  const latestOfflineCheckIn =
+    pendingOfflineForAssignment
+      .filter((item) => item.attendanceType === 'check_in')
+      .sort((a, b) => Date.parse(b.clientTimestamp) - Date.parse(a.clientTimestamp))[0] ?? null;
+  const latestOfflineCheckOut =
+    pendingOfflineForAssignment
+      .filter((item) => item.attendanceType === 'check_out')
+      .sort((a, b) => Date.parse(b.clientTimestamp) - Date.parse(a.clientTimestamp))[0] ?? null;
+
   if (openCheckIn) {
+    if (
+      latestOfflineCheckOut &&
+      Date.parse(latestOfflineCheckOut.clientTimestamp) >= Date.parse(openCheckIn.client_timestamp)
+    ) {
+      return {
+        workDate,
+        state: 'checked_out',
+        todayCheckIn: todayCheckIn ?? openCheckIn,
+        todayCheckOut: null,
+        openCheckIn: null,
+        allowedNextAction: null,
+      };
+    }
     return {
       workDate,
       state: 'checked_in',
@@ -216,6 +246,31 @@ export function deriveTodayAttendanceSummary(
       todayCheckOut,
       openCheckIn: null,
       allowedNextAction: null,
+    };
+  }
+
+  if (latestOfflineCheckIn) {
+    const hasPairedOfflineCheckOut =
+      latestOfflineCheckOut !== null &&
+      Date.parse(latestOfflineCheckOut.clientTimestamp) >=
+        Date.parse(latestOfflineCheckIn.clientTimestamp);
+    if (hasPairedOfflineCheckOut) {
+      return {
+        workDate,
+        state: 'checked_out',
+        todayCheckIn: null,
+        todayCheckOut: null,
+        openCheckIn: null,
+        allowedNextAction: null,
+      };
+    }
+    return {
+      workDate,
+      state: 'checked_in',
+      todayCheckIn: null,
+      todayCheckOut: null,
+      openCheckIn: null,
+      allowedNextAction: 'check_out',
     };
   }
 

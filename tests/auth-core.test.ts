@@ -753,7 +753,7 @@ describe('Phase 3 Gate 2 — AuthService (Login, 2FA, Bootstrap, Logout)', () =>
     assert.equal(tokenStore.getAccessToken(), 'tok_refreshed_preflight');
 
     // Unauthorized refresh throws ApiClientError 401 UNAUTHORIZED
-    tokenStore.clear('expired');
+    tokenStore.clear('unauthenticated');
     globalThis.fetch = async () => jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Expired' }, 401);
     await assert.rejects(
       () => ensureFreshAccessToken(60_000),

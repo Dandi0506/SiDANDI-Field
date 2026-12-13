@@ -442,85 +442,93 @@ export async function submitAttendance(
  * Synchronizes queued offline attendance items via POST /api/v1/field/sync/batch.
  * Uses each item's original `clientEventId` for idempotent deduplication.
  */
+const SYNC_BATCH_CHUNK_SIZE = 50;
+
 export async function syncAttendanceBatch(
   items: ReadonlyArray<OfflineAttendanceQueueItem>,
 ): Promise<ReadonlyArray<SyncBatchEventResult>> {
   if (items.length === 0) return [];
 
-  const events = items.slice(0, 50).map((item) => ({
-    kind: 'attendance',
-    clientEventId: item.clientEventId,
-    payload: {
+  const allResults: SyncBatchEventResult[] = [];
+  for (let offset = 0; offset < items.length; offset += SYNC_BATCH_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + SYNC_BATCH_CHUNK_SIZE);
+    const events = chunk.map((item) => ({
+      kind: 'attendance',
       clientEventId: item.clientEventId,
-      assignmentId: item.assignmentId,
-      attendanceType: item.attendanceType,
-      clientTimestamp: item.clientTimestamp,
-      lat: item.lat,
-      lng: item.lng,
-      accuracyM: item.accuracyM,
-      gpsStatus: item.gpsStatus,
-      photoBypassReason: item.photoBypassReason,
-    },
-  }));
+      payload: {
+        clientEventId: item.clientEventId,
+        assignmentId: item.assignmentId,
+        attendanceType: item.attendanceType,
+        clientTimestamp: item.clientTimestamp,
+        lat: item.lat,
+        lng: item.lng,
+        accuracyM: item.accuracyM,
+        gpsStatus: item.gpsStatus,
+        photoBypassReason: item.photoBypassReason,
+      },
+    }));
 
-  const raw = await apiRequest<unknown>(FIELD_SYNC_BATCH_PATH, {
-    method: 'POST',
-    body: { events },
-    idempotent: true,
-  });
-
-  if (!isRecord(raw) || raw['ok'] !== true || !Array.isArray(raw['results'])) {
-    throw new ApiClientError(
-      'Respons /api/v1/field/sync/batch tidak valid.',
-      502,
-      'INVALID_SYNC_RESPONSE',
-    );
-  }
-
-  return raw['results']
-    .filter(isRecord)
-    .map((entry) => {
-      const errorMsg = asOptionalString(entry['error']);
-      const ok = entry['ok'] === true;
-      const code = asNonEmptyString(entry['code']) ?? 'UNKNOWN';
-      const httpStatus =
-        typeof entry['httpStatus'] === 'number'
-          ? entry['httpStatus']
-          : typeof entry['status'] === 'number'
-            ? entry['status']
-            : ok
-              ? 200
-              : 500;
-      const rawStatus = typeof entry['status'] === 'string' ? entry['status'].trim().toLowerCase() : '';
-      const status =
-        rawStatus === 'applied' ||
-        rawStatus === 'duplicate' ||
-        rawStatus === 'conflict' ||
-        rawStatus === 'rejected'
-          ? rawStatus
-          : ok
-            ? code === 'duplicate'
-              ? 'duplicate'
-              : 'applied'
-            : httpStatus === 409
-              ? 'conflict'
-              : 'rejected';
-      const retryable = entry['retryable'] === true;
-      const targetEntityId =
-        asOptionalString(entry['targetEntityId']) ?? asOptionalString(entry['entityId']);
-
-      return {
-        clientEventId: asNonEmptyString(entry['clientEventId']) ?? '',
-        kind: asNonEmptyString(entry['kind']) ?? 'attendance',
-        ok,
-        status,
-        httpStatus,
-        retryable,
-        code,
-        targetEntityId,
-        ...(errorMsg ? { error: errorMsg } : {}),
-      };
+    const raw = await apiRequest<unknown>(FIELD_SYNC_BATCH_PATH, {
+      method: 'POST',
+      body: { events },
+      idempotent: true,
     });
+
+    if (!isRecord(raw) || raw['ok'] !== true || !Array.isArray(raw['results'])) {
+      throw new ApiClientError(
+        'Respons /api/v1/field/sync/batch tidak valid.',
+        502,
+        'INVALID_SYNC_RESPONSE',
+      );
+    }
+
+    const parsedChunk = raw['results']
+      .filter(isRecord)
+      .map((entry) => {
+        const errorMsg = asOptionalString(entry['error']);
+        const ok = entry['ok'] === true;
+        const code = asNonEmptyString(entry['code']) ?? 'UNKNOWN';
+        const httpStatus =
+          typeof entry['httpStatus'] === 'number'
+            ? entry['httpStatus']
+            : typeof entry['status'] === 'number'
+              ? entry['status']
+              : ok
+                ? 200
+                : 500;
+        const rawStatus = typeof entry['status'] === 'string' ? entry['status'].trim().toLowerCase() : '';
+        const status: SyncBatchEventResult['status'] =
+          rawStatus === 'applied' ||
+          rawStatus === 'duplicate' ||
+          rawStatus === 'conflict' ||
+          rawStatus === 'rejected'
+            ? rawStatus
+            : ok
+              ? code === 'duplicate'
+                ? 'duplicate'
+                : 'applied'
+              : httpStatus === 409
+                ? 'conflict'
+                : 'rejected';
+        const retryable = entry['retryable'] === true;
+        const targetEntityId =
+          asOptionalString(entry['targetEntityId']) ?? asOptionalString(entry['entityId']);
+
+        return {
+          clientEventId: asNonEmptyString(entry['clientEventId']) ?? '',
+          kind: asNonEmptyString(entry['kind']) ?? 'attendance',
+          ok,
+          status,
+          httpStatus,
+          retryable,
+          code,
+          targetEntityId,
+          ...(errorMsg ? { error: errorMsg } : {}),
+        };
+      });
+    allResults.push(...parsedChunk);
+  }
+  return allResults;
 }
 
 export interface IdempotentAttendanceSubmitParams {
@@ -626,10 +634,18 @@ export async function executeIdempotentAttendanceSubmit(
     const result = await submitFn(snapshot);
     return { ok: true, result };
   } catch (err) {
-    const isNetwork = err instanceof ApiClientError && err.isNetworkError;
+    // MED-FLD-03: pertahankan retrySnapshot pada gangguan jaringan, 502/503/504, dan UNSAFE_RETRY_SKIPPED
+    const shouldPreserveRetry =
+      err instanceof ApiClientError &&
+      (err.isNetworkError ||
+        err.status === 502 ||
+        err.status === 503 ||
+        err.status === 504 ||
+        err.code === 'UNSAFE_RETRY_SKIPPED' ||
+        err.code === 'SERVICE_UNAVAILABLE');
     return {
       ok: false,
-      retrySnapshot: isNetwork ? snapshot : null,
+      retrySnapshot: shouldPreserveRetry ? snapshot : null,
       error: err,
     };
   }

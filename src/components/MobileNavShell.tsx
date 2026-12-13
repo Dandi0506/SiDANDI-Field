@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { FIELD_NAV_ITEMS, type NavItem } from '../app/navItems.ts';
 import type { FieldRouteId } from '../app/router.ts';
 import type { PwaInstallStatus, ServiceWorkerState } from '../types/pwa.ts';
@@ -6,6 +6,8 @@ import { AppHeader } from './AppHeader.tsx';
 import { NavRouteIcon } from './FieldIcons.tsx';
 import { InstallPromptBanner } from './InstallPromptBanner.tsx';
 import { OfflineBanner } from './OfflineBanner.tsx';
+
+const MANAGE_NAV_IDS = new Set<NavItem['id']>(['team-entry', 'review', 'admin']);
 
 export interface MobileNavShellProps {
   readonly activeRoute: FieldRouteId;
@@ -30,7 +32,11 @@ export function MobileNavShell({
   onNavigate,
   children,
 }: MobileNavShellProps) {
+  const [manageHubOpen, setManageHubOpen] = useState(false);
   const isFixedViewportRoute = activeRoute === 'check-in';
+  const manageItems = navItems.filter((item) => MANAGE_NAV_IDS.has(item.id));
+  const useMobileManageHub = navItems.length > 5 && manageItems.length >= 2;
+  const isManageRouteActive = manageItems.some((item) => item.id === activeRoute);
 
   return (
     <div className={isFixedViewportRoute ? 'field-shell field-shell--fixed' : 'field-shell'}>
@@ -40,15 +46,24 @@ export function MobileNavShell({
         <nav className="field-nav" aria-label="Navigasi utama SiDANDI Field">
           {navItems.map((item) => {
             const isActive = activeRoute === item.id;
-            return (
+            const hideOnMobile = useMobileManageHub && MANAGE_NAV_IDS.has(item.id);
+            const cls = [
+              'field-nav__item',
+              isActive ? 'field-nav__item--active' : '',
+              hideOnMobile ? 'field-nav__item--desktop-only' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const linkEl = (
               <a
                 key={item.id}
                 href={item.href}
-                className={isActive ? 'field-nav__item field-nav__item--active' : 'field-nav__item'}
+                className={cls}
                 aria-label={item.shortLabel ? item.label : undefined}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={(event) => {
                   event.preventDefault();
+                  setManageHubOpen(false);
                   onNavigate(item.href);
                 }}
               >
@@ -67,8 +82,72 @@ export function MobileNavShell({
                 )}
               </a>
             );
+            if (useMobileManageHub && item.id === 'projects') {
+              return (
+                <Fragment key="projects-and-hub">
+                  {linkEl}
+                  <button
+                    type="button"
+                    className={
+                      isManageRouteActive || manageHubOpen
+                        ? 'field-nav__item field-nav__item--active field-nav__item--mobile-only'
+                        : 'field-nav__item field-nav__item--mobile-only'
+                    }
+                    aria-expanded={manageHubOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setManageHubOpen((prev) => !prev)}
+                  >
+                    <span className="field-nav__icon">
+                      <NavRouteIcon id={manageItems[0]?.id ?? 'team-entry'} />
+                    </span>
+                    <span className="field-nav__label">Kelola</span>
+                  </button>
+                </Fragment>
+              );
+            }
+            return linkEl;
           })}
         </nav>
+
+        {useMobileManageHub && manageHubOpen ? (
+          <div
+            className="field-nav-hub-backdrop"
+            role="presentation"
+            onClick={() => setManageHubOpen(false)}
+          >
+            <div
+              className="field-nav-hub-sheet"
+              role="menu"
+              aria-label="Menu Kelola Lapangan"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <p className="field-nav-hub-sheet__title">Menu Kelola</p>
+              {manageItems.map((item) => {
+                const isActive = activeRoute === item.id;
+                return (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    role="menuitem"
+                    className={
+                      isActive
+                        ? 'field-nav-hub-sheet__link field-nav-hub-sheet__link--active'
+                        : 'field-nav-hub-sheet__link'
+                    }
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setManageHubOpen(false);
+                      onNavigate(item.href);
+                    }}
+                  >
+                    <NavRouteIcon id={item.id} />
+                    <span>{item.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
 
         <main
           className={

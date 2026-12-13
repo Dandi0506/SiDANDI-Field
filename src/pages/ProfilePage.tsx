@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import {
+  clearTrustedDeviceToken,
+  getTrustedDeviceToken,
+} from '../auth/trustedDevice.ts';
 import { BiometricEnrollmentCard } from '../components/BiometricEnrollmentCard.tsx';
 import { IconLogout, IconMoon, IconSun } from '../components/FieldIcons.tsx';
 import { applyFieldTheme, readSavedTheme, type FieldTheme } from '../lib/theme.ts';
@@ -42,6 +46,9 @@ export function ProfilePage({
     authSnapshot.user?.username ||
     '-';
   const username = identity?.username ?? authSnapshot.user?.username ?? '-';
+  const [hasTrustedDevice, setHasTrustedDevice] = useState<boolean>(() =>
+    username !== '-' ? Boolean(getTrustedDeviceToken(username)) : false,
+  );
   const subtitleParts = [
     identity?.employeePosition?.trim() || null,
     formatGlobalRoleLabel(identity?.role ?? authSnapshot.user?.role ?? ''),
@@ -50,6 +57,13 @@ export function ProfilePage({
   function handleSelectTheme(next: FieldTheme): void {
     setTheme(next);
     applyFieldTheme(next);
+  }
+
+  function handleClearTrustedDevice(): void {
+    if (username === '-') return;
+    clearTrustedDeviceToken(username);
+    setHasTrustedDevice(false);
+    setNotice('Status perangkat terpercaya dihapus. Login berikutnya akan meminta kode 2FA.');
   }
 
   async function handleLogout(): Promise<void> {
@@ -154,6 +168,16 @@ export function ProfilePage({
           <div className="banner banner--warn attendance__spacer" role="status">
             {notice}
           </div>
+        ) : null}
+
+        {hasTrustedDevice ? (
+          <button
+            type="button"
+            className="btn btn--secondary btn--block attendance__spacer"
+            onClick={handleClearTrustedDevice}
+          >
+            Hapus Perangkat Terpercaya (2FA)
+          </button>
         ) : null}
 
         <button

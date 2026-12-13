@@ -202,6 +202,7 @@ export type OfflineQueueItemStatus = 'pending_sync' | 'sync_conflict' | 'sync_re
  */
 export interface OfflineAttendanceQueueItem {
   readonly clientEventId: string;
+  readonly username?: string;
   readonly assignmentId: string;
   readonly companyId: string;
   readonly employeeId: number;

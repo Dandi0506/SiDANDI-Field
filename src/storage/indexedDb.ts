@@ -2,9 +2,10 @@ import type { OfflineAttendanceQueueItem, OfflineQueueItemStatus } from '../type
 import type { MetadataRecord } from '../types/storage.ts';
 
 export const FIELD_DB_NAME = 'sidandi_field_v1';
-export const FIELD_DB_SCHEMA_VERSION = 2;
+export const FIELD_DB_SCHEMA_VERSION = 3;
 export const METADATA_STORE = 'app_metadata';
 export const OFFLINE_ATTENDANCE_STORE = 'offline_attendance_queue';
+export const OFFLINE_ATTENDANCE_USERNAME_INDEX = 'by_username';
 
 export const FIELD_DB_STORES = [METADATA_STORE, OFFLINE_ATTENDANCE_STORE] as const;
 
@@ -43,8 +44,14 @@ export function openFieldDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(METADATA_STORE)) {
         db.createObjectStore(METADATA_STORE, { keyPath: 'key' });
       }
+      let queueStore: IDBObjectStore;
       if (!db.objectStoreNames.contains(OFFLINE_ATTENDANCE_STORE)) {
-        db.createObjectStore(OFFLINE_ATTENDANCE_STORE, { keyPath: 'clientEventId' });
+        queueStore = db.createObjectStore(OFFLINE_ATTENDANCE_STORE, { keyPath: 'clientEventId' });
+      } else {
+        queueStore = request.transaction!.objectStore(OFFLINE_ATTENDANCE_STORE);
+      }
+      if (!queueStore.indexNames.contains(OFFLINE_ATTENDANCE_USERNAME_INDEX)) {
+        queueStore.createIndex(OFFLINE_ATTENDANCE_USERNAME_INDEX, 'username', { unique: false });
       }
     };
 
@@ -97,14 +104,22 @@ export async function deleteMetadata(key: string): Promise<void> {
   }
 }
 
+function normalizeQueueUsername(raw?: string | null): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
 export async function enqueueOfflineAttendance(
   item: OfflineAttendanceQueueItem,
 ): Promise<void> {
+  const cleanUser = normalizeQueueUsername(item.username);
+  const record: OfflineAttendanceQueueItem = cleanUser
+    ? { ...item, username: cleanUser }
+    : item;
   const db = await openFieldDatabase();
   try {
     const tx = db.transaction(OFFLINE_ATTENDANCE_STORE, 'readwrite');
     const store = tx.objectStore(OFFLINE_ATTENDANCE_STORE);
-    store.put(item);
+    store.put(record);
     await transactionDone(tx);
   } finally {
     db.close();
@@ -114,7 +129,13 @@ export async function enqueueOfflineAttendance(
 export async function listOfflineAttendances(
   employeeId?: number,
   assignmentId?: string,
+  username?: string,
 ): Promise<ReadonlyArray<OfflineAttendanceQueueItem>> {
+  const cleanUser = normalizeQueueUsername(username);
+  // OOD-FIELD-OFFLINE-STATE-MACHINE (HIGH-FLD-03): fail-closed bila username kosong
+  if (!cleanUser) {
+    return [];
+  }
   const db = await openFieldDatabase();
   try {
     const tx = db.transaction(OFFLINE_ATTENDANCE_STORE, 'readonly');
@@ -124,6 +145,7 @@ export async function listOfflineAttendances(
     );
     return (Array.isArray(all) ? all : [])
       .filter((item) => {
+        if (normalizeQueueUsername(item.username) !== cleanUser) return false;
         if (employeeId !== undefined && item.employeeId !== employeeId) return false;
         if (assignmentId !== undefined && item.assignmentId !== assignmentId) return false;
         return true;
@@ -134,11 +156,26 @@ export async function listOfflineAttendances(
   }
 }
 
-export async function removeOfflineAttendance(clientEventId: string): Promise<void> {
+export async function removeOfflineAttendance(
+  clientEventId: string,
+  expectedUsername?: string,
+): Promise<void> {
+  const cleanUser = normalizeQueueUsername(expectedUsername);
+  // OOD-FIELD-OFFLINE-STATE-MACHINE (HIGH-FLD-03): fail-closed bila username kosong
+  if (!cleanUser) {
+    return;
+  }
   const db = await openFieldDatabase();
   try {
     const tx = db.transaction(OFFLINE_ATTENDANCE_STORE, 'readwrite');
     const store = tx.objectStore(OFFLINE_ATTENDANCE_STORE);
+    const existing = await requestToPromise(
+      store.get(clientEventId) as IDBRequest<OfflineAttendanceQueueItem | undefined>,
+    );
+    if (!existing || normalizeQueueUsername(existing.username) !== cleanUser) {
+      await transactionDone(tx);
+      return;
+    }
     store.delete(clientEventId);
     await transactionDone(tx);
   } finally {

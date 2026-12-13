@@ -425,10 +425,10 @@ describe('Gate AUD-4B — X-Company-Id, Logout CSRF, and 2FA Setup Gate [FIELD-S
     await reopenAttendanceRecord({ attendanceId: 'att-10', reason: 'Salah ketik', companyId: 'nkp' });
     await logoutField();
 
-    assert.equal(capturedHeaders[0].companyId, 'phl');
-    assert.equal(capturedHeaders[1].companyId, 'nkp');
-    assert.equal(capturedHeaders[2].url, FIELD_AUTH_LOGOUT_PATH);
-    assert.equal(capturedHeaders[2].xRequestedWith, 'SiDANDI-Field');
+    assert.equal(capturedHeaders[0]?.companyId, 'phl');
+    assert.equal(capturedHeaders[1]?.companyId, 'nkp');
+    assert.equal(capturedHeaders[2]?.url, FIELD_AUTH_LOGOUT_PATH);
+    assert.equal(capturedHeaders[2]?.xRequestedWith, 'SiDANDI-Field');
   });
 
   it('handles scope=2fa_setup_only login without accessExpiresAt and upgrades after 2FA verify', async () => {
@@ -641,6 +641,7 @@ describe('Gate AUD-4B — Admin/HR UI, Route, D3 Legacy Separation [FE-4]', () =
             phase: 'unmapped',
             identity: adminIdentity,
             assignments: [],
+            selectedAssignmentId: null,
             selectedAssignment: null,
             selectionNotice: null,
             error: null,
@@ -663,6 +664,7 @@ describe('Gate AUD-4B — Admin/HR UI, Route, D3 Legacy Separation [FE-4]', () =
             phase: 'ready',
             identity: { ...adminIdentity, isOfficeAdmin: false, employeeId: 7 },
             assignments: [],
+            selectedAssignmentId: null,
             selectedAssignment: null,
             selectionNotice: null,
             error: null,

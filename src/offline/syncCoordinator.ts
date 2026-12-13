@@ -11,7 +11,7 @@
 const OFFLINE_SYNC_LOCK_NAME = 'sidandi-field-offline-sync-lock-v1';
 const OFFLINE_SYNC_LEASE_KEY = 'sidandi.field.offline.sync.lease.v1';
 const OFFLINE_QUEUE_CHANNEL_NAME = 'sidandi-field-offline-queue-v1';
-const DEFAULT_LEASE_TTL_MS = 15_000;
+const DEFAULT_LEASE_TTL_MS = 45_000;
 
 export interface OfflineQueueChangedEvent {
   readonly type: 'offline_queue_changed';
@@ -166,6 +166,15 @@ function isQueueChangedEvent(value: unknown): value is OfflineQueueChangedEvent 
  * when available, combined with a `localStorage` lease guard as fallback/second defense.
  * Throws `OfflineSyncLockBusyError` immediately if another tab already holds the sync lock.
  */
+function startLeaseHeartbeat(ownerId: string, ttlMs: number): () => void {
+  const intervalMs = Math.max(5_000, Math.floor(ttlMs / 3));
+  const timer = setInterval(() => {
+    tryAcquireStorageLease(ownerId, ttlMs);
+  }, intervalMs);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}
+
 export async function withOfflineSyncLock<T>(
   task: () => Promise<T>,
   options?: { readonly leaseTtlMs?: number; readonly ownerId?: string },
@@ -185,9 +194,11 @@ export async function withOfflineSyncLock<T>(
         if (!tryAcquireStorageLease(ownerId, ttlMs)) {
           throw new OfflineSyncLockBusyError();
         }
+        const stopHeartbeat = startLeaseHeartbeat(ownerId, ttlMs);
         try {
           return await task();
         } finally {
+          stopHeartbeat();
           releaseStorageLease(ownerId);
         }
       },
@@ -197,9 +208,11 @@ export async function withOfflineSyncLock<T>(
   if (!tryAcquireStorageLease(ownerId, ttlMs)) {
     throw new OfflineSyncLockBusyError();
   }
+  const stopHeartbeat = startLeaseHeartbeat(ownerId, ttlMs);
   try {
     return await task();
   } finally {
+    stopHeartbeat();
     releaseStorageLease(ownerId);
   }
 }

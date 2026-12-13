@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { generateSecureUuidV4 } from '../auth/deviceId.ts';
+import { tokenStore } from '../auth/tokenStore.ts';
 import {
   type PendingAttendanceRetrySnapshot,
   classifyOfflineSyncOutcome,
@@ -193,18 +194,20 @@ export function AttendanceSection({
     );
   }, []);
 
+  const activeUsername = (tokenStore.getSnapshot().user?.username ?? '').trim().toLowerCase();
+
   const loadOfflineQueue = useCallback(async () => {
-    if (!assignment || !employeeId || !isIndexedDbSupported()) {
+    if (!assignment || !employeeId || !activeUsername || !isIndexedDbSupported()) {
       setOfflineQueue([]);
       return;
     }
     try {
-      const items = await listOfflineAttendances(employeeId, assignment.id);
+      const items = await listOfflineAttendances(employeeId, assignment.id, activeUsername);
       setOfflineQueue(items);
     } catch {
       setOfflineQueue([]);
     }
-  }, [assignment, employeeId]);
+  }, [assignment, employeeId, activeUsername]);
 
   const refreshAttendances = useCallback(async () => {
     if (!assignment || !employeeId) {
@@ -260,9 +263,9 @@ export function AttendanceSection({
           }
         }
       }
-      if (isIndexedDbSupported()) {
+      if (isIndexedDbSupported() && activeUsername) {
         try {
-          const queued = await listOfflineAttendances(employeeId, assignment.id);
+          const queued = await listOfflineAttendances(employeeId, assignment.id, activeUsername);
           if (active) setOfflineQueue(queued);
         } catch {
           if (active) setOfflineQueue([]);
@@ -282,7 +285,7 @@ export function AttendanceSection({
       active = false;
       unsubscribeQueue();
     };
-  }, [assignment, employeeId, isOnline, loadOfflineQueue]);
+  }, [assignment, employeeId, activeUsername, isOnline, loadOfflineQueue]);
 
   const handleOpenCamera = async () => {
     setCameraError(null);
@@ -372,7 +375,9 @@ export function AttendanceSection({
   };
 
   const summary =
-    assignment && employeeId ? deriveTodayAttendanceSummary(records, assignment) : null;
+    assignment && employeeId
+      ? deriveTodayAttendanceSummary(records, assignment, new Date(), offlineQueue)
+      : null;
   const nextAction = summary?.allowedNextAction ?? null;
 
   useEffect(() => {
@@ -447,11 +452,16 @@ export function AttendanceSection({
         return;
       }
       const clientEventId = generateSecureUuidV4();
+      if (!activeUsername) {
+        setSubmitError('Sesi pengguna tidak ditemukan. Silakan masuk ulang terlebih dahulu.');
+        return;
+      }
       const clientTimestamp = new Date().toISOString();
       setSubmitting(true);
       try {
         const queued: OfflineAttendanceQueueItem = {
           clientEventId,
+          username: activeUsername,
           assignmentId: assignment.id,
           companyId: assignment.company_id,
           employeeId,
@@ -544,8 +554,8 @@ export function AttendanceSection({
     try {
       await withOfflineSyncLock(async () => {
         // Re-read IndexedDB inside the cross-tab lock so another tab's recent sync is never replayed.
-        const latestQueue = isIndexedDbSupported()
-          ? await listOfflineAttendances(employeeId, assignment.id)
+        const latestQueue = isIndexedDbSupported() && activeUsername
+          ? await listOfflineAttendances(employeeId, assignment.id, activeUsername)
           : offlineQueue;
         const pendingItems = filterPendingOfflineQueue(latestQueue);
         if (pendingItems.length === 0) {
@@ -567,7 +577,9 @@ export function AttendanceSection({
               : r.error
             : r.code;
           if (disposition === 'remove') {
-            await removeOfflineAttendance(r.clientEventId);
+            if (activeUsername) {
+              await removeOfflineAttendance(r.clientEventId, activeUsername);
+            }
             appliedCount += 1;
           } else if (disposition === 'pending_sync') {
             await updateOfflineAttendanceStatus(r.clientEventId, 'pending_sync', formattedError);
@@ -606,8 +618,9 @@ export function AttendanceSection({
   };
 
   const handleRemoveOfflineItem = async (clientEventId: string) => {
+    if (!activeUsername) return;
     try {
-      await removeOfflineAttendance(clientEventId);
+      await removeOfflineAttendance(clientEventId, activeUsername);
       broadcastOfflineQueueChanged('removed');
       await loadOfflineQueue();
     } catch {

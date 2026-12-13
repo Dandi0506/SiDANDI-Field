@@ -16,12 +16,14 @@ import {
   broadcastOfflineQueueChanged,
   subscribeOfflineQueueChanged,
 } from '../offline/syncCoordinator.ts';
+import { tokenStore } from '../auth/tokenStore.ts';
 import type { OfflineAttendanceQueueItem } from '../types/attendance.ts';
 import { StatusBadge } from './StatusBadge.tsx';
 
 export interface OfflineQueueFallbackPanelProps {
   readonly employeeId?: number | null;
   readonly assignmentId?: string | null;
+  readonly username?: string | null;
   readonly isOnline: boolean;
   readonly initialItems?: ReadonlyArray<OfflineAttendanceQueueItem>;
   readonly loadQueue?: typeof listOfflineAttendances;
@@ -31,36 +33,48 @@ export interface OfflineQueueFallbackPanelProps {
 export function OfflineQueueFallbackPanel({
   employeeId = null,
   assignmentId = null,
+  username,
   isOnline,
   initialItems,
   loadQueue = listOfflineAttendances,
   removeItem = removeOfflineAttendance,
 }: OfflineQueueFallbackPanelProps) {
+  const activeUsername =
+    (username ?? tokenStore.getSnapshot().user?.username ?? '').trim().toLowerCase();
   const [items, setItems] = useState<ReadonlyArray<OfflineAttendanceQueueItem>>(
     () => initialItems ?? [],
   );
   const [loaded, setLoaded] = useState<boolean>(
-    () => initialItems !== undefined || !isIndexedDbSupported(),
+    () => initialItems !== undefined || !isIndexedDbSupported() || !activeUsername,
   );
 
   const reload = useCallback(async () => {
     if (!isIndexedDbSupported()) {
       return;
     }
+    if (!activeUsername) {
+      setItems([]);
+      setLoaded(true);
+      return;
+    }
     try {
-      const list = await loadQueue(employeeId ?? undefined, assignmentId ?? undefined);
+      const list = await loadQueue(
+        employeeId ?? undefined,
+        assignmentId ?? undefined,
+        activeUsername,
+      );
       setItems(list);
     } catch {
       setItems([]);
     } finally {
       setLoaded(true);
     }
-  }, [employeeId, assignmentId, loadQueue]);
+  }, [employeeId, assignmentId, activeUsername, loadQueue]);
 
   useEffect(() => {
-    if (initialItems !== undefined || !isIndexedDbSupported()) return;
+    if (initialItems !== undefined || !isIndexedDbSupported() || !activeUsername) return;
     let active = true;
-    loadQueue(employeeId ?? undefined, assignmentId ?? undefined)
+    loadQueue(employeeId ?? undefined, assignmentId ?? undefined, activeUsername)
       .then((list) => {
         if (active) setItems(list);
       })
@@ -79,16 +93,19 @@ export function OfflineQueueFallbackPanel({
       active = false;
       unsubscribeQueue();
     };
-  }, [initialItems, employeeId, assignmentId, loadQueue, reload]);
+  }, [initialItems, employeeId, assignmentId, activeUsername, loadQueue, reload]);
 
   const handleRemove = async (clientEventId: string) => {
-    await removeItem(clientEventId).catch(() => {});
+    if (!activeUsername) return;
+    await removeItem(clientEventId, activeUsername).catch(() => {});
     broadcastOfflineQueueChanged('removed');
     await reload();
   };
 
-  const pendingItems = filterPendingOfflineQueue(items);
-  const attentionItems = items.filter((item) => item.localStatus !== 'pending_sync');
+  const visibleItems = initialItems !== undefined ? items : activeUsername ? items : [];
+  const isLoaded = initialItems !== undefined ? true : !activeUsername || loaded;
+  const pendingItems = filterPendingOfflineQueue(visibleItems);
+  const attentionItems = visibleItems.filter((item) => item.localStatus !== 'pending_sync');
   const tz = 'Asia/Jakarta';
   const tzLabel = formatTimezoneLabel(tz);
 
@@ -96,9 +113,9 @@ export function OfflineQueueFallbackPanel({
     <section className="card" aria-labelledby="offline-fallback-heading">
       <div className="section-head">
         <h3 id="offline-fallback-heading" className="card__title">
-          Antrean Offline di Perangkat ({items.length})
+          Antrean Offline di Perangkat ({visibleItems.length})
         </h3>
-        {items.length > 0 ? (
+        {visibleItems.length > 0 ? (
           <StatusBadge
             label={pendingItems.length > 0 ? `${pendingItems.length} Menunggu` : 'Perlu Dicek'}
             tone={attentionItems.length > 0 ? 'err' : 'warn'}
@@ -106,11 +123,11 @@ export function OfflineQueueFallbackPanel({
         ) : null}
       </div>
 
-      {!loaded ? (
+      {!isLoaded ? (
         <p className="card__desc" role="status">
           Memeriksa antrean offline lokal…
         </p>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <p className="empty-state__desc" role="status">
           Tidak ada catatan absensi offline yang tertunda di perangkat ini.
         </p>
@@ -122,7 +139,7 @@ export function OfflineQueueFallbackPanel({
               : 'Catatan tetap aman tersimpan di perangkat. Hubungkan ke internet dan tekan Coba Lagi untuk mengirim dari menu Absen.'}
           </p>
           <ul className="assignment-list">
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const guidance =
                 item.localStatus !== 'pending_sync'
                   ? formatOfflineQueueErrorGuidance(item.lastError)

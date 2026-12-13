@@ -14,6 +14,7 @@ import {
 import { formatOfflineQueueErrorGuidance } from '../domain/fieldErrors.ts';
 import { fetchAttendances } from '../services/attendanceService.ts';
 import { fetchBiometricStatus } from '../services/biometricService.ts';
+import { tokenStore } from '../auth/tokenStore.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 import {
   broadcastOfflineQueueChanged,
@@ -74,20 +75,35 @@ export function FieldHomePage({
       : null;
   const summaryReady = targetKey === null || loadedKey === targetKey;
 
+  const activeUsername = (
+    identity?.username ??
+    tokenStore.getSnapshot().user?.username ??
+    ''
+  )
+    .trim()
+    .toLowerCase();
+
   const reloadLocalQueue = useCallback(async () => {
-    if (!isIndexedDbSupported()) return;
+    if (!isIndexedDbSupported() || !activeUsername) {
+      setOfflineItems([]);
+      return;
+    }
     try {
-      const list = await listOfflineAttendances(employeeId ?? undefined, assignmentId ?? undefined);
+      const list = await listOfflineAttendances(
+        employeeId ?? undefined,
+        assignmentId ?? undefined,
+        activeUsername,
+      );
       setOfflineItems(list);
     } catch {
       setOfflineItems([]);
     }
-  }, [employeeId, assignmentId]);
+  }, [employeeId, assignmentId, activeUsername]);
 
   useEffect(() => {
-    if (!isIndexedDbSupported()) return;
+    if (!isIndexedDbSupported() || !activeUsername) return;
     let active = true;
-    listOfflineAttendances(employeeId ?? undefined, assignmentId ?? undefined)
+    listOfflineAttendances(employeeId ?? undefined, assignmentId ?? undefined, activeUsername)
       .then((list) => {
         if (active) setOfflineItems(list);
       })
@@ -103,7 +119,7 @@ export function FieldHomePage({
       active = false;
       unsubscribeQueue();
     };
-  }, [employeeId, assignmentId, reloadLocalQueue]);
+  }, [employeeId, assignmentId, activeUsername, reloadLocalQueue]);
 
   useEffect(() => {
     if (!targetKey || !selectedAssignment || !employeeId) return;
@@ -129,7 +145,8 @@ export function FieldHomePage({
   }, [targetKey, selectedAssignment, employeeId]);
 
   const handleRemoveOffline = async (clientEventId: string) => {
-    await removeOfflineAttendance(clientEventId).catch(() => {});
+    if (!activeUsername) return;
+    await removeOfflineAttendance(clientEventId, activeUsername).catch(() => {});
     broadcastOfflineQueueChanged('removed');
     await reloadLocalQueue();
   };
@@ -193,7 +210,7 @@ export function FieldHomePage({
   const tz = selectedAssignment?.project_timezone || 'Asia/Jakarta';
   const tzLabel = formatTimezoneLabel(tz);
   const summary = selectedAssignment
-    ? deriveTodayAttendanceSummary(records, selectedAssignment)
+    ? deriveTodayAttendanceSummary(records, selectedAssignment, new Date(), offlineItems)
     : null;
   const recentHistory = groupAttendanceHistoryByDate(records).slice(0, 4);
   const pendingOffline = filterPendingOfflineQueue(offlineItems);

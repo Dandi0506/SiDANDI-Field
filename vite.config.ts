@@ -111,8 +111,15 @@ function pwaPrecachePlugin(basePath: string): Plugin {
       const swPath = path.join(distDir, 'sw.js');
       const allFiles = collectFiles(distDir);
 
+      // HIGH-FLD-06: kecualikan chunk face-api (~1.3 MB) dari eager precache agar install SW cepat di 2G/3G
       const precacheRelPaths = allFiles
-        .filter((rel) => rel !== 'sw.js' && !rel.endsWith('.map') && !rel.startsWith('models/'))
+        .filter(
+          (rel) =>
+            rel !== 'sw.js' &&
+            !rel.endsWith('.map') &&
+            !rel.startsWith('models/') &&
+            !/face-api/i.test(rel),
+        )
         .sort();
 
       const precacheUrls = [
