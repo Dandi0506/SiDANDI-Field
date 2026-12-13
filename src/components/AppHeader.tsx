@@ -10,7 +10,7 @@ export function AppHeader({ isOnline }: AppHeaderProps) {
           <img src="/field/icons/logo-mark.svg" alt="" className="app-header__logo" />
         </div>
         <div className="app-header__title-row">
-          <h1 className="app-header__title">SiDANDI</h1>
+          <span className="app-header__title">SiDANDI</span>
           <span className="app-header__tag">Field</span>
         </div>
       </div>

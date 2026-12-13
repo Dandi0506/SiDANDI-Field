@@ -105,6 +105,7 @@ export function AttendanceSection({
   const [bypassReason, setBypassReason] = useState<string>(BYPASS_PRESETS[0]);
 
   const [cameraActive, setCameraActive] = useState<boolean>(false);
+  const [openingCamera, setOpeningCamera] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [capturedPhotoDataUrl, setCapturedPhotoDataUrl] = useState<string | null>(null);
 
@@ -119,11 +120,17 @@ export function AttendanceSection({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const scanAbortRef = useRef<AbortController | null>(null);
+  const hasInitializedProofModeRef = useRef<boolean>(false);
   const autoGpsRequestedRef = useRef(false);
 
   const stopCamera = useCallback(() => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
+        track.onended = null;
         track.stop();
       }
       streamRef.current = null;
@@ -131,13 +138,20 @@ export function AttendanceSection({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-    setCameraActive(false);
+    if (mountedRef.current) {
+      setCameraActive(false);
+    }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      scanAbortRef.current?.abort();
+      scanAbortRef.current = null;
       if (streamRef.current) {
         for (const track of streamRef.current.getTracks()) {
+          track.onended = null;
           track.stop();
         }
         streamRef.current = null;
@@ -148,6 +162,9 @@ export function AttendanceSection({
   useEffect(() => {
     if (cameraActive && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
+      if (typeof videoRef.current.play === 'function') {
+        void videoRef.current.play().catch(() => {});
+      }
     }
   }, [cameraActive]);
 
@@ -251,8 +268,11 @@ export function AttendanceSection({
             setRecords(items);
             setLoadError(null);
             setBiometricStatus(bioSnap);
-            if (bioSnap?.enrolled) {
-              setProofMode('biometric');
+            if (!hasInitializedProofModeRef.current) {
+              hasInitializedProofModeRef.current = true;
+              if (bioSnap?.enrolled) {
+                setProofMode('biometric');
+              }
             }
           }
         } catch (err) {
@@ -288,6 +308,8 @@ export function AttendanceSection({
   }, [assignment, employeeId, activeUsername, isOnline, loadOfflineQueue]);
 
   const handleOpenCamera = async () => {
+    if (openingCamera) return;
+    stopCamera();
     setCameraError(null);
     setCapturedPhotoDataUrl(null);
     setVerifiedDescriptor(null);
@@ -303,23 +325,47 @@ export function AttendanceSection({
       );
       return;
     }
+    setOpeningCamera(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
+      if (!mountedRef.current) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+      for (const track of stream.getTracks()) {
+        track.onended = () => {
+          if (streamRef.current !== stream) return;
+          stopCamera();
+          if (mountedRef.current) {
+            setCameraError('Kamera diputus oleh sistem. Ketuk buka kamera untuk mencoba lagi.');
+          }
+        };
+      }
       streamRef.current = stream;
       setCameraActive(true);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        if (typeof videoRef.current.play === 'function') {
+          void videoRef.current.play().catch(() => {});
+        }
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       const denied = err instanceof Error && err.name === 'NotAllowedError';
       setCameraError(
         denied
           ? 'Izin kamera belum aktif. Izinkan akses kamera atau pilih Tanpa Foto.'
           : 'Kamera gagal dibuka. Gunakan tab Tanpa Foto bila kamera bermasalah.',
       );
+    } finally {
+      if (mountedRef.current) {
+        setOpeningCamera(false);
+      }
     }
   };
 
@@ -354,23 +400,37 @@ export function AttendanceSection({
   const handleScanBiometric = async () => {
     const video = videoRef.current;
     if (!video || biometricScanning) return;
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
     setBiometricScanning(true);
     setCameraError(null);
     setBiometricProgress('Menyiapkan pemindaian wajah…');
     try {
-      const captured = await verifyAndExtractFaceFromVideo(video, setBiometricProgress);
+      const captured = await verifyAndExtractFaceFromVideo(
+        video,
+        setBiometricProgress,
+        controller.signal,
+      );
+      if (!mountedRef.current || controller.signal.aborted) return;
       setVerifiedDescriptor(captured.descriptor);
       setCapturedPhotoDataUrl(captured.photoDataUrl);
       stopCamera();
     } catch (err) {
+      if (!mountedRef.current || (err instanceof Error && err.name === 'AbortError')) return;
       setCameraError(
         err instanceof Error
           ? err.message
           : 'Verifikasi wajah belum berhasil. Coba ulang atau gunakan Foto Selfie.',
       );
     } finally {
-      setBiometricScanning(false);
-      setBiometricProgress(null);
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null;
+      }
+      if (mountedRef.current) {
+        setBiometricScanning(false);
+        setBiometricProgress(null);
+      }
     }
   };
 
@@ -749,15 +809,38 @@ export function AttendanceSection({
               className="attendance__mode-tabs attendance__mode-tabs--3"
               role="tablist"
               aria-label="Cara verifikasi"
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const availableModes: ProofMode[] = isOnline
+                  ? ['biometric', 'photo', 'bypass']
+                  : ['bypass'];
+                const currIdx = availableModes.indexOf(effectiveOnlineMode);
+                const delta = event.key === 'ArrowRight' ? 1 : -1;
+                const nextMode =
+                  availableModes[(currIdx + delta + availableModes.length) % availableModes.length];
+                if (!nextMode || nextMode === effectiveOnlineMode) return;
+                stopCamera();
+                setCameraError(null);
+                setSubmitError(null);
+                setVerifiedDescriptor(null);
+                setPendingRetry(null);
+                if (nextMode === 'biometric') setCapturedPhotoDataUrl(null);
+                setProofMode(nextMode);
+              }}
             >
               <button
+                id="attendance-tab-biometric"
                 type="button"
                 role="tab"
                 aria-selected={effectiveOnlineMode === 'biometric'}
+                aria-controls="attendance-panel-biometric"
                 className={`attendance__tab ${effectiveOnlineMode === 'biometric' ? 'attendance__tab--active' : ''}`}
                 disabled={!isOnline}
                 onClick={() => {
                   stopCamera();
+                  setCameraError(null);
+                  setSubmitError(null);
                   setCapturedPhotoDataUrl(null);
                   setVerifiedDescriptor(null);
                   setPendingRetry(null);
@@ -768,13 +851,17 @@ export function AttendanceSection({
                 Wajah
               </button>
               <button
+                id="attendance-tab-photo"
                 type="button"
                 role="tab"
                 aria-selected={effectiveOnlineMode === 'photo'}
+                aria-controls="attendance-panel-photo"
                 className={`attendance__tab ${effectiveOnlineMode === 'photo' ? 'attendance__tab--active' : ''}`}
                 disabled={!isOnline}
                 onClick={() => {
                   stopCamera();
+                  setCameraError(null);
+                  setSubmitError(null);
                   setVerifiedDescriptor(null);
                   setPendingRetry(null);
                   setProofMode('photo');
@@ -784,12 +871,16 @@ export function AttendanceSection({
                 Foto
               </button>
               <button
+                id="attendance-tab-bypass"
                 type="button"
                 role="tab"
                 aria-selected={effectiveOnlineMode === 'bypass'}
+                aria-controls="attendance-panel-bypass"
                 className={`attendance__tab ${effectiveOnlineMode === 'bypass' ? 'attendance__tab--active' : ''}`}
                 onClick={() => {
                   stopCamera();
+                  setCameraError(null);
+                  setSubmitError(null);
                   setVerifiedDescriptor(null);
                   setPendingRetry(null);
                   setProofMode('bypass');
@@ -800,7 +891,12 @@ export function AttendanceSection({
             </div>
 
             {effectiveOnlineMode === 'biometric' ? (
-              <div className="attendance__camera-box">
+              <div
+                id="attendance-panel-biometric"
+                role="tabpanel"
+                aria-labelledby="attendance-tab-biometric"
+                className="attendance__camera-box"
+              >
                 {!biometricStatus?.enrolled ? (
                   <div className="empty-state">
                     <p className="empty-state__title">Wajah belum didaftarkan</p>
@@ -887,12 +983,15 @@ export function AttendanceSection({
                   <button
                     type="button"
                     className="camera-stage"
+                    disabled={openingCamera}
                     onClick={() => void handleOpenCamera()}
                   >
                     <span className="camera-stage__icon">
                       <IconFaceScan size={28} />
                     </span>
-                    <span className="camera-stage__title">Ketuk untuk Pindai Wajah</span>
+                    <span className="camera-stage__title">
+                      {openingCamera ? 'Membuka Kamera…' : 'Ketuk untuk Pindai Wajah'}
+                    </span>
                     <span className="camera-stage__hint">
                       Verifikasi cepat langsung dari kamera depan
                     </span>
@@ -906,7 +1005,12 @@ export function AttendanceSection({
                 ) : null}
               </div>
             ) : effectiveOnlineMode === 'photo' ? (
-              <div className="attendance__camera-box">
+              <div
+                id="attendance-panel-photo"
+                role="tabpanel"
+                aria-labelledby="attendance-tab-photo"
+                className="attendance__camera-box"
+              >
                 {cameraActive ? (
                   <>
                     <div className="attendance__viewport">
@@ -981,7 +1085,18 @@ export function AttendanceSection({
                 ) : null}
               </div>
             ) : (
-              <div className="attendance__bypass-box">
+              <div
+                id="attendance-panel-bypass"
+                role="tabpanel"
+                aria-labelledby="attendance-tab-bypass"
+                className="attendance__bypass-box"
+              >
+                {!isOnline ? (
+                  <p className="attendance__hint" role="status">
+                    Saat offline, absensi disimpan tanpa foto dan akan diverifikasi Supervisor
+                    setelah terkirim.
+                  </p>
+                ) : null}
                 <label className="attendance__field">
                   <span className="form-label">Alasan</span>
                   <select

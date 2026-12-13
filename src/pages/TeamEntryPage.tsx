@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../api/httpClient.ts';
 import { canAccessTeamEntry } from '../app/navItems.ts';
 import { FIELD_ROUTES } from '../app/router.ts';
@@ -46,16 +46,19 @@ export function TeamEntryPage({
   const { phase, identity } = fieldContext;
   const authorized = canAccessTeamEntry(identity);
 
-  const [loading, setLoading] = useState(true);
+  const initialTz = fieldContext.selectedAssignment?.project_timezone || 'Asia/Jakarta';
+  const [loading, setLoading] = useState<boolean>(() => isOnline);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [teamAssignments, setTeamAssignments] = useState<ReadonlyArray<FieldAssignment>>([]);
   const [rejectedProposals, setRejectedProposals] = useState<ReadonlyArray<AttendanceRecord>>([]);
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
+  const selectedAssignmentIdRef = useRef('');
   const [attendanceType, setAttendanceType] = useState<AttendanceType>('check_in');
   const [localDatetime, setLocalDatetime] = useState(() =>
-    formatDatetimeLocalInProjectTz(new Date().toISOString(), 'Asia/Jakarta'),
+    formatDatetimeLocalInProjectTz(new Date().toISOString(), initialTz),
   );
+  const userEditedDatetimeRef = useRef(false);
   const [sourceReference, setSourceReference] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -77,9 +80,15 @@ export function TeamEntryPage({
     ) => {
       const team = filterTeamAssignmentsForEntry(rawAssignments, callerEmployeeId);
       setTeamAssignments(team);
-      setSelectedAssignmentId((prev) =>
-        team.some((a) => a.id === prev) ? prev : (team[0]?.id ?? ''),
-      );
+      const matched = team.find((a) => a.id === selectedAssignmentIdRef.current) ?? team[0];
+      const nextId = matched?.id ?? '';
+      selectedAssignmentIdRef.current = nextId;
+      setSelectedAssignmentId(nextId);
+      if (!userEditedDatetimeRef.current && matched?.project_timezone) {
+        setLocalDatetime(
+          formatDatetimeLocalInProjectTz(new Date().toISOString(), matched.project_timezone),
+        );
+      }
 
       const ownRejected = rawAttendances.filter((rec) =>
         isOwnRejectedOperatorProposal(rec, callerUsername),
@@ -90,7 +99,7 @@ export function TeamEntryPage({
   );
 
   const refreshAll = useCallback(async () => {
-    if (!authorized) return;
+    if (!authorized || !isOnline) return;
     setLoading(true);
     setLoadError(null);
     setStaleRevisionAlert(false);
@@ -117,10 +126,10 @@ export function TeamEntryPage({
     } finally {
       setLoading(false);
     }
-  }, [authorized, applyLoadedData]);
+  }, [authorized, isOnline, applyLoadedData]);
 
   useEffect(() => {
-    if (!authorized) return;
+    if (!authorized || !isOnline) return;
     let active = true;
     Promise.all([
       fetchFieldAssignments(),
@@ -154,7 +163,7 @@ export function TeamEntryPage({
     return () => {
       active = false;
     };
-  }, [authorized, applyLoadedData]);
+  }, [authorized, isOnline, applyLoadedData]);
 
   if (phase === 'idle' || phase === 'loading') {
     return (
@@ -342,7 +351,7 @@ export function TeamEntryPage({
           {roleInfo.outcomeLabel}. Catatan untuk akun Anda sendiri dikelola di menu Absen.
         </p>
 
-        {loading ? (
+        {loading && isOnline ? (
           <TeamListSkeleton count={1} />
         ) : loadError ? (
           <div className="alert alert--err" role="alert">
@@ -358,6 +367,13 @@ export function TeamEntryPage({
               </button>
             </div>
           </div>
+        ) : !isOnline && teamAssignments.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__desc" role="status">
+              Daftar anggota tim tidak tersedia saat perangkat offline. Hubungkan ke internet lalu
+              muat ulang.
+            </p>
+          </div>
         ) : teamAssignments.length === 0 ? (
           <div className="empty-state">
             <p className="empty-state__desc">
@@ -372,7 +388,22 @@ export function TeamEntryPage({
                 className="attendance__select"
                 value={selectedAssignment?.id ?? ''}
                 disabled={submitting || !isOnline}
-                onChange={(e) => setSelectedAssignmentId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  selectedAssignmentIdRef.current = nextId;
+                  setSelectedAssignmentId(nextId);
+                  if (!userEditedDatetimeRef.current) {
+                    const nextAsn = teamAssignments.find((a) => a.id === nextId);
+                    if (nextAsn?.project_timezone) {
+                      setLocalDatetime(
+                        formatDatetimeLocalInProjectTz(
+                          new Date().toISOString(),
+                          nextAsn.project_timezone,
+                        ),
+                      );
+                    }
+                  }
+                }}
               >
                 {teamAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -405,7 +436,10 @@ export function TeamEntryPage({
                 className="form-input"
                 value={localDatetime}
                 disabled={submitting || !isOnline}
-                onChange={(e) => setLocalDatetime(e.target.value)}
+                onChange={(e) => {
+                  userEditedDatetimeRef.current = true;
+                  setLocalDatetime(e.target.value);
+                }}
               />
             </label>
 
@@ -475,8 +509,14 @@ export function TeamEntryPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && isOnline ? (
           <TeamListSkeleton count={1} />
+        ) : !isOnline && rejectedProposals.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__desc" role="status">
+              Daftar catatan yang perlu diperbaiki tidak tersedia saat perangkat offline.
+            </p>
+          </div>
         ) : rejectedProposals.length === 0 ? (
           <div className="empty-state">
             <p className="empty-state__desc">

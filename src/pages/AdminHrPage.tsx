@@ -10,6 +10,7 @@ import {
   formatTimeInProjectTz,
 } from '../domain/attendanceState.ts';
 import { mapFieldErrorToUx, type FieldErrorUx } from '../domain/fieldErrors.ts';
+import { formatGlobalRoleLabel } from '../types/field.ts';
 import type { FieldContextSnapshot } from '../services/fieldContextStore.ts';
 import { SupervisorCorrectionCard } from '../components/SupervisorCorrectionCard.tsx';
 import {
@@ -105,6 +106,8 @@ export function AdminHrPage({
   const activeCompanyId = selectableCompanies.some((m) => m.companyId === selectedCompanyId)
     ? selectedCompanyId
     : defaultCompany;
+  const activeCompanyMeta =
+    selectableCompanies.find((m) => m.companyId === activeCompanyId) ?? null;
 
   const hasInitialData = initialSummary !== undefined || initialAttendances !== undefined;
   const [loading, setLoading] = useState<boolean>(() => !hasInitialData && isOnline);
@@ -421,7 +424,7 @@ export function AdminHrPage({
               >
                 {selectableCompanies.map((m) => (
                   <option key={m.companyId} value={m.companyId}>
-                    {m.code.toUpperCase()} — {m.name} ({m.effectiveRole})
+                    {m.code.toUpperCase()} — {m.name} ({formatGlobalRoleLabel(m.effectiveRole)})
                   </option>
                 ))}
               </select>
@@ -473,8 +476,11 @@ export function AdminHrPage({
           <h2 id="admin-summary-heading" className="card__title">
             Rekapitulasi Kehadiran &amp; Timesheet
           </h2>
-          {activeCompanyId ? (
-            <StatusBadge label={activeCompanyId.toUpperCase()} tone="info" />
+          {activeCompanyMeta || activeCompanyId ? (
+            <StatusBadge
+              label={(activeCompanyMeta?.code || activeCompanyId).toUpperCase()}
+              tone="info"
+            />
           ) : null}
         </div>
 
@@ -482,6 +488,11 @@ export function AdminHrPage({
           <div aria-busy="true" aria-label="Memuat rekap absensi">
             <TeamListSkeleton count={2} />
           </div>
+        ) : !isOnline && !summary ? (
+          <p className="empty-state__desc" role="status">
+            Rekapitulasi tidak tersedia saat perangkat offline. Hubungkan ke internet lalu ketuk
+            Muat Ulang.
+          </p>
         ) : !summary || summaryIsZero ? (
           <p className="empty-state__desc" role="status">
             Belum ada catatan kehadiran atau timesheet pada rentang tanggal yang dipilih.
@@ -490,7 +501,7 @@ export function AdminHrPage({
           <>
             <div className="admin-kpi-grid" aria-label="Ringkasan status kehadiran">
               <div className="admin-kpi-card">
-                <span className="admin-kpi-card__label">Diakui (Recognized)</span>
+                <span className="admin-kpi-card__label">Diakui</span>
                 <strong className="admin-kpi-card__value">
                   {summary.attendanceBreakdown.recognized.total}
                 </strong>
@@ -523,7 +534,7 @@ export function AdminHrPage({
                 className="admin-kpi-card admin-kpi-card--legacy"
                 data-testid="admin-summary-legacy-card"
               >
-                <span className="admin-kpi-card__label">Data Legacy (Terpisah)</span>
+                <span className="admin-kpi-card__label">Data Lama (Terpisah)</span>
                 <strong className="admin-kpi-card__value">
                   {summary.attendanceBreakdown.legacy.total}
                 </strong>
@@ -586,6 +597,7 @@ export function AdminHrPage({
         <div className="review-source-tabs" role="group" aria-label="Filter status final absensi">
           <button
             type="button"
+            aria-pressed={statusFilter === 'all'}
             className={
               statusFilter === 'all'
                 ? 'review-source-tab review-source-tab--active'
@@ -597,6 +609,7 @@ export function AdminHrPage({
           </button>
           <button
             type="button"
+            aria-pressed={statusFilter === 'approved'}
             className={
               statusFilter === 'approved'
                 ? 'review-source-tab review-source-tab--active'
@@ -608,6 +621,7 @@ export function AdminHrPage({
           </button>
           <button
             type="button"
+            aria-pressed={statusFilter === 'rejected'}
             className={
               statusFilter === 'rejected'
                 ? 'review-source-tab review-source-tab--active'
@@ -623,6 +637,11 @@ export function AdminHrPage({
           <div aria-busy="true" aria-label="Memuat daftar absensi final">
             <TeamListSkeleton count={2} />
           </div>
+        ) : !isOnline && reopenableRecords.length === 0 ? (
+          <p className="empty-state__desc" role="status">
+            Daftar absensi final tidak tersedia saat perangkat offline. Hubungkan ke internet lalu
+            ketuk Muat Ulang.
+          </p>
         ) : visibleRecords.length === 0 ? (
           <p className="empty-state__desc" role="status">
             Tidak ada catatan absensi berstatus disetujui atau ditolak pada rentang tanggal ini.
@@ -743,6 +762,11 @@ export function AdminHrPage({
           <div aria-busy="true" aria-label="Memuat daftar koreksi siklus buka ulang">
             <TeamListSkeleton count={1} />
           </div>
+        ) : !isOnline && reopenedCorrectionRecords.length === 0 ? (
+          <p className="empty-state__desc" role="status">
+            Daftar koreksi siklus buka ulang tidak tersedia saat perangkat offline. Hubungkan ke
+            internet lalu ketuk Muat Ulang.
+          </p>
         ) : reopenedCorrectionRecords.length === 0 ? (
           <p className="empty-state__desc" role="status">
             Tidak ada catatan absensi dalam siklus buka ulang aktif pada rentang tanggal ini.

@@ -650,8 +650,8 @@ describe('Gate AUD-4B — Admin/HR UI, Route, D3 Legacy Separation [FE-4]', () =
       );
 
       assert.match(html, /Panel Admin &amp; HR/);
-      assert.match(html, /Diakui \(Recognized\)<\/span><strong[^>]*>15<\/strong>/);
-      assert.match(html, /Data Legacy \(Terpisah\)<\/span><strong[^>]*>22<\/strong>/);
+      assert.match(html, /Diakui<\/span><strong[^>]*>15<\/strong>/);
+      assert.match(html, /Data Lama \(Terpisah\)<\/span><strong[^>]*>22<\/strong>/);
       assert.match(html, /4 jam 15 menit/);
       assert.match(html, /Siti Aminah/);
       assert.doesNotMatch(html, /Joko Pending/);

@@ -65,6 +65,11 @@ export function ProjectsPage({
             Hubungi admin kantor agar akun <strong>{identity?.username ?? '-'}</strong> dihubungkan
             ke data pegawai Anda.
           </p>
+          <div className="card__footer">
+            <button type="button" className="btn btn--secondary" onClick={onRefresh}>
+              Periksa Ulang
+            </button>
+          </div>
         </section>
       </div>
     );
@@ -163,9 +168,7 @@ export function ProjectsPage({
                     ) : (
                       <button
                         type="button"
-                        className={
-                          isSelected ? 'btn btn--secondary btn--block' : 'btn btn--secondary btn--block'
-                        }
+                        className="btn btn--secondary btn--block"
                         disabled={isSelected}
                         onClick={() => onSelectAssignment(asn.id)}
                       >

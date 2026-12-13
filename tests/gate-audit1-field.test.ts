@@ -229,14 +229,14 @@ describe('Gate AUDIT-1 (SiDANDI-Field) — Summary Contract, 2FA Upgrade, Admin 
         }),
       );
 
-      assert.match(html, /Diakui \(Recognized\)<\/span><strong[^>]*>10<\/strong>/);
+      assert.match(html, /Diakui<\/span><strong[^>]*>10<\/strong>/);
       assert.match(html, /5 masuk · 5 pulang/);
-      assert.match(html, /Data Legacy \(Terpisah\)<\/span><strong[^>]*>5<\/strong>/);
+      assert.match(html, /Data Lama \(Terpisah\)<\/span><strong[^>]*>5<\/strong>/);
       assert.match(html, /Koreksi Data Siklus Buka Ulang \(1\)/);
       assert.match(html, /Rina Buka Ulang/);
       assert.doesNotMatch(html, /Doni Biasa/);
-      assert.match(html, /NKP — PT NKP \(admin\)/);
-      assert.match(html, /KSO — KSO Tiga \(admin\)/);
+      assert.match(html, /NKP — PT NKP \(Administrator\)/);
+      assert.match(html, /KSO — KSO Tiga \(Administrator\)/);
       assert.doesNotMatch(html, /PHL — PT PHL/);
     } finally {
       await vite.close();

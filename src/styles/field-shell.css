@@ -44,7 +44,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: 40;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -192,7 +192,8 @@
 .auth-layout,
 .state-screen {
   position: relative;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: auto;
   min-height: 100dvh;
   display: flex;
   align-items: center;
@@ -1436,7 +1437,7 @@
 .field-shell--fixed .field-shell__main {
   min-height: 0;
   overflow: hidden;
-  padding: clamp(0.55rem, 1.4vh, 0.85rem) 0.85rem calc(3.85rem + env(safe-area-inset-bottom, 0px));
+  padding: clamp(0.55rem, 1.4vh, 0.85rem) 0.85rem calc(4.45rem + env(safe-area-inset-bottom, 0px));
   gap: clamp(0.5rem, 1.2vh, 0.75rem);
 }
 
@@ -1447,6 +1448,7 @@
   overflow: hidden;
 }
 
+.field-shell--fixed .page-stack:has([aria-busy='true']),
 .field-shell--fixed .page-stack--scroll {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -1494,7 +1496,6 @@
 
 .field-shell--fixed .card--primary > .attendance__action-panel {
   flex: 1 0 auto;
-  min-height: 0;
   overflow: visible;
   display: flex;
   flex-direction: column;
@@ -1506,15 +1507,25 @@
   margin-top: auto;
 }
 
-.field-shell--fixed .attendance__action-panel > .attendance__camera-box,
-.field-shell--fixed .attendance__action-panel > .attendance__bypass-box {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: hidden;
+.field-shell--fixed .attendance__action-panel > .attendance__camera-box {
+  flex: 1 0 auto;
+  min-height: 14rem;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
+}
+
+.field-shell--fixed .attendance__action-panel > .attendance__bypass-box {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: 0.5rem;
 }
 
@@ -1545,14 +1556,13 @@
   padding-right: 2px;
 }
 
-/* Kamera & Foto Persegi 1:1 mengisi tepat sisa ruang vertikal (0 overflow, 0 nabrak tab/tombol) */
+/* Kamera & Foto Persegi 1:1 selalu proporsional (anti-collapse saat card scroll) */
 .field-shell--fixed .camera-stage,
 .field-shell--fixed .attendance__viewport {
-  flex: 1 1 0;
-  min-height: 0;
-  max-height: 100%;
-  width: auto;
+  flex: 0 0 auto;
+  width: min(100%, 19rem, 42dvh);
   max-width: 100%;
+  height: auto;
   aspect-ratio: 1 / 1;
   margin-inline: auto;
 }
@@ -1620,7 +1630,7 @@
 .field-nav-hub-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 35;
   background: rgba(15, 23, 42, 0.38);
   display: flex;
   align-items: flex-end;
@@ -1629,6 +1639,8 @@
 }
 
 .field-nav-hub-sheet {
+  position: relative;
+  z-index: 45;
   width: 100%;
   max-width: 24rem;
   background: var(--color-surface);
@@ -1671,6 +1683,10 @@
 }
 
 @media (min-width: 768px) {
+  .field-nav {
+    overflow-y: auto;
+  }
+
   .field-nav__item--desktop-only {
     display: flex;
   }

@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { FIELD_NAV_ITEMS, type NavItem } from '../app/navItems.ts';
 import type { FieldRouteId } from '../app/router.ts';
 import type { PwaInstallStatus, ServiceWorkerState } from '../types/pwa.ts';
@@ -32,7 +32,24 @@ export function MobileNavShell({
   onNavigate,
   children,
 }: MobileNavShellProps) {
-  const [manageHubOpen, setManageHubOpen] = useState(false);
+  const [manageHubRoute, setManageHubRoute] = useState<FieldRouteId | null>(null);
+  const manageHubOpen = manageHubRoute === activeRoute;
+  const closeManageHub = () => setManageHubRoute(null);
+  const toggleManageHub = () =>
+    setManageHubRoute((prev) => (prev === activeRoute ? null : activeRoute));
+
+  useEffect(() => {
+    if (!manageHubOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setManageHubRoute(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [manageHubOpen]);
   const isFixedViewportRoute = activeRoute === 'check-in';
   const manageItems = navItems.filter((item) => MANAGE_NAV_IDS.has(item.id));
   const useMobileManageHub = navItems.length > 5 && manageItems.length >= 2;
@@ -63,7 +80,7 @@ export function MobileNavShell({
                 aria-current={isActive ? 'page' : undefined}
                 onClick={(event) => {
                   event.preventDefault();
-                  setManageHubOpen(false);
+                  closeManageHub();
                   onNavigate(item.href);
                 }}
               >
@@ -95,7 +112,7 @@ export function MobileNavShell({
                     }
                     aria-expanded={manageHubOpen}
                     aria-haspopup="menu"
-                    onClick={() => setManageHubOpen((prev) => !prev)}
+                    onClick={toggleManageHub}
                   >
                     <span className="field-nav__icon">
                       <NavRouteIcon id={manageItems[0]?.id ?? 'team-entry'} />
@@ -113,7 +130,7 @@ export function MobileNavShell({
           <div
             className="field-nav-hub-backdrop"
             role="presentation"
-            onClick={() => setManageHubOpen(false)}
+            onClick={closeManageHub}
           >
             <div
               className="field-nav-hub-sheet"
@@ -136,7 +153,7 @@ export function MobileNavShell({
                     }
                     onClick={(event) => {
                       event.preventDefault();
-                      setManageHubOpen(false);
+                      closeManageHub();
                       onNavigate(item.href);
                     }}
                   >
@@ -156,7 +173,11 @@ export function MobileNavShell({
               : 'field-shell__main'
           }
         >
-          <OfflineBanner isOnline={isOnline} />
+          {activeRoute !== 'team-entry' &&
+          activeRoute !== 'review' &&
+          activeRoute !== 'admin' ? (
+            <OfflineBanner isOnline={isOnline} />
+          ) : null}
 
           <InstallPromptBanner
             installStatus={installStatus}

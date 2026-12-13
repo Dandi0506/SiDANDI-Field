@@ -64,6 +64,8 @@ export function FieldHomePage({
 
   const [records, setRecords] = useState<ReadonlyArray<AttendanceRecord>>([]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [attendanceLoadError, setAttendanceLoadError] = useState<string | null>(null);
+  const [attendanceRetrySeq, setAttendanceRetrySeq] = useState<number>(0);
   const [offlineItems, setOfflineItems] = useState<ReadonlyArray<OfflineAttendanceQueueItem>>([]);
   const [biometricStatus, setBiometricStatus] = useState<BiometricStatusSnapshot | null>(null);
 
@@ -132,9 +134,15 @@ export function FieldHomePage({
         if (!active) return;
         setRecords(attItems);
         setBiometricStatus(bioSnap);
+        setAttendanceLoadError(null);
       })
-      .catch(() => {
-        // Keep last loaded state
+      .catch((err: unknown) => {
+        if (!active) return;
+        setAttendanceLoadError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memuat ringkasan kehadiran hari ini.',
+        );
       })
       .finally(() => {
         if (active) setLoadedKey(targetKey);
@@ -142,7 +150,7 @@ export function FieldHomePage({
     return () => {
       active = false;
     };
-  }, [targetKey, selectedAssignment, employeeId]);
+  }, [targetKey, selectedAssignment, employeeId, attendanceRetrySeq]);
 
   const handleRemoveOffline = async (clientEventId: string) => {
     if (!activeUsername) return;
@@ -290,25 +298,45 @@ export function FieldHomePage({
               Hari Ini · {summary?.workDate ? formatReadableDateId(summary.workDate) : '—'}
             </h2>
             <span className="inline-status">
-              <span className={`status-dot ${todayStatus.dot}`} aria-hidden="true" />
-              {todayStatus.label}
+              <span
+                className={`status-dot ${attendanceLoadError ? 'status-dot--err' : todayStatus.dot}`}
+                aria-hidden="true"
+              />
+              {attendanceLoadError ? 'Gagal memuat' : todayStatus.label}
             </span>
           </div>
 
-          <div className="today-kpi-grid">
-            <div className="today-kpi">
-              <span className="today-kpi__label">Masuk ({tzLabel})</span>
-              <strong className="today-kpi__value mono">
-                {formatTimeInProjectTz(summary?.todayCheckIn?.client_timestamp, tz)}
-              </strong>
+          {attendanceLoadError ? (
+            <div className="banner banner--warn" role="alert">
+              <span>{attendanceLoadError}</span>
+              <button
+                type="button"
+                className="btn btn--secondary btn--compact"
+                onClick={() => {
+                  setLoadedKey(null);
+                  setAttendanceLoadError(null);
+                  setAttendanceRetrySeq((n) => n + 1);
+                }}
+              >
+                Coba Lagi
+              </button>
             </div>
-            <div className="today-kpi">
-              <span className="today-kpi__label">Pulang ({tzLabel})</span>
-              <strong className="today-kpi__value mono">
-                {formatTimeInProjectTz(summary?.todayCheckOut?.client_timestamp, tz)}
-              </strong>
+          ) : (
+            <div className="today-kpi-grid">
+              <div className="today-kpi">
+                <span className="today-kpi__label">Masuk ({tzLabel})</span>
+                <strong className="today-kpi__value mono">
+                  {formatTimeInProjectTz(summary?.todayCheckIn?.client_timestamp, tz)}
+                </strong>
+              </div>
+              <div className="today-kpi">
+                <span className="today-kpi__label">Pulang ({tzLabel})</span>
+                <strong className="today-kpi__value mono">
+                  {formatTimeInProjectTz(summary?.todayCheckOut?.client_timestamp, tz)}
+                </strong>
+              </div>
             </div>
-          </div>
+          )}
 
           {summary?.allowedNextAction ? (
             <button

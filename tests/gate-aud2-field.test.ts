@@ -362,8 +362,8 @@ describe('Gate AUD-2 — SiDANDI-Field UX, Offline Resilience & Shared-Device Se
         }),
       );
       assert.match(panelHtml, /Antrean Offline di Perangkat \(2\)/);
-      assert.match(panelHtml, /NKP · 11111111/);
-      assert.match(panelHtml, /PHL · 22222222/);
+      assert.match(panelHtml, /NKP · Antrean Offline/);
+      assert.match(panelHtml, /PHL · Antrean Offline/);
       assert.match(panelHtml, /Hapus catatan ini/);
     } finally {
       await vite.close();

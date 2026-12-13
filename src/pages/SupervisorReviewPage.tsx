@@ -76,7 +76,7 @@ export function SupervisorReviewPage({
   const { phase, identity } = fieldContext;
   const authorized = canAccessSupervisorReview(identity);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => isOnline);
   const [loadError, setLoadError] = useState<FieldErrorUx | null>(null);
   const [assignments, setAssignments] = useState<ReadonlyArray<FieldAssignment>>([]);
   const [pendingRecords, setPendingRecords] = useState<ReadonlyArray<AttendanceRecord>>([]);
@@ -126,7 +126,7 @@ export function SupervisorReviewPage({
 
   const refreshAll = useCallback(
     async (projectIdOverride?: number) => {
-      if (!authorized) return;
+      if (!authorized || !isOnline) return;
       const filterProj = projectIdOverride ?? selectedProjectNumeric;
       setLoading(true);
       setLoadError(null);
@@ -151,11 +151,11 @@ export function SupervisorReviewPage({
         setLoading(false);
       }
     },
-    [authorized, selectedProjectNumeric, applyFetchedData],
+    [authorized, isOnline, selectedProjectNumeric, applyFetchedData],
   );
 
   useEffect(() => {
-    if (!authorized) return;
+    if (!authorized || !isOnline) return;
     let active = true;
     Promise.all([
       fetchFieldAssignments(),
@@ -186,7 +186,7 @@ export function SupervisorReviewPage({
     return () => {
       active = false;
     };
-  }, [authorized, selectedProjectNumeric, applyFetchedData]);
+  }, [authorized, isOnline, selectedProjectNumeric, applyFetchedData]);
 
   if (phase === 'idle' || phase === 'loading') {
     return (
@@ -371,6 +371,7 @@ export function SupervisorReviewPage({
           <div className="review-source-tabs" role="group" aria-label="Filter jenis catatan">
             <button
               type="button"
+              aria-pressed={sourceFilter === 'all'}
               className={
                 sourceFilter === 'all'
                   ? 'review-source-tab review-source-tab--active'
@@ -382,6 +383,7 @@ export function SupervisorReviewPage({
             </button>
             <button
               type="button"
+              aria-pressed={sourceFilter === 'field_pwa_offline_sync'}
               className={
                 sourceFilter === 'field_pwa_offline_sync'
                   ? 'review-source-tab review-source-tab--active'
@@ -393,6 +395,7 @@ export function SupervisorReviewPage({
             </button>
             <button
               type="button"
+              aria-pressed={sourceFilter === 'operator_proposal'}
               className={
                 sourceFilter === 'operator_proposal'
                   ? 'review-source-tab review-source-tab--active'
@@ -423,7 +426,7 @@ export function SupervisorReviewPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && isOnline ? (
           <TeamListSkeleton count={2} />
         ) : loadError ? (
           <div className="alert alert--err" role="alert">
@@ -440,6 +443,13 @@ export function SupervisorReviewPage({
                 Coba Lagi
               </button>
             </div>
+          </div>
+        ) : !isOnline && pendingRecords.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__desc" role="status">
+              Daftar persetujuan tidak tersedia saat perangkat offline. Hubungkan ke internet lalu
+              ketuk Muat Ulang.
+            </p>
           </div>
         ) : visiblePending.length === 0 ? (
           <div className="empty-state">
@@ -496,9 +506,15 @@ export function SupervisorReviewPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && isOnline ? (
           <TeamListSkeleton count={1} />
-        ) : loadError ? null : authorityRecords.length === 0 ? (
+        ) : loadError ? null : !isOnline && authorityRecords.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__desc" role="status">
+              Catatan langsung tim tidak tersedia saat perangkat offline.
+            </p>
+          </div>
+        ) : authorityRecords.length === 0 ? (
           <div className="empty-state">
             <p className="empty-state__desc">
               Belum ada catatan langsung untuk tim Anda.

@@ -83,6 +83,35 @@ function captureSnapshotDataUrl(video: HTMLVideoElement): string {
   return canvas.toDataURL('image/jpeg', 0.8);
 }
 
+function createAbortError(): Error {
+  const err = new Error('Pemindaian wajah dibatalkan.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = globalThis.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Runs 1-face framing check + lightweight landmark motion/blink liveness check (~1–4s)
  * and extracts normalized 128-dim descriptor + JPEG visual snapshot from the live camera.
@@ -90,12 +119,15 @@ function captureSnapshotDataUrl(video: HTMLVideoElement): string {
 export async function verifyAndExtractFaceFromVideo(
   video: HTMLVideoElement,
   onProgress?: (msg: string) => void,
+  signal?: AbortSignal,
 ): Promise<CapturedFaceVerification> {
+  throwIfAborted(signal);
   if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
     throw new Error('Kamera belum siap. Tunggu gambar tampil lalu coba lagi.');
   }
 
   const faceapi = await ensureFaceModelsLoaded(onProgress);
+  throwIfAborted(signal);
   const options = new faceapi.TinyFaceDetectorOptions({
     inputSize: DETECTOR_INPUT_SIZE,
     scoreThreshold: DETECTOR_SCORE_THRESHOLD,
@@ -110,6 +142,7 @@ export async function verifyAndExtractFaceFromVideo(
 
   onProgress?.('Mencari posisi wajah…');
   const firstDetections = await detectLandmarksOnly();
+  throwIfAborted(signal);
   const base = firstDetections[0];
   if (!base) {
     throw new Error('Wajah belum terlihat jelas. Posisikan wajah di tengah bingkai dengan cahaya cukup.');
@@ -132,8 +165,11 @@ export async function verifyAndExtractFaceFromVideo(
   const deadline = Date.now() + 4200;
 
   while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    throwIfAborted(signal);
+    await sleepAbortable(220, signal);
+    throwIfAborted(signal);
     const nextDetections = await detectLandmarksOnly();
+    throwIfAborted(signal);
     const curr = nextDetections[0];
     if (nextDetections.length !== 1 || !curr) continue;
     const currLeftEye = curr.landmarks.getLeftEye();
@@ -154,6 +190,7 @@ export async function verifyAndExtractFaceFromVideo(
     }
   }
 
+  throwIfAborted(signal);
   if (!livenessDetected) {
     throw new Error(
       'Gerakan wajah belum terbaca. Silakan kedipkan mata atau gelengkan kepala sedikit lalu coba lagi.',
@@ -162,6 +199,7 @@ export async function verifyAndExtractFaceFromVideo(
 
   onProgress?.('Wajah terdeteksi. Menyelesaikan verifikasi…');
   const finalDetections = await detectWithDescriptor();
+  throwIfAborted(signal);
   const verified = finalDetections[0];
   if (finalDetections.length !== 1 || !verified) {
     throw new Error(

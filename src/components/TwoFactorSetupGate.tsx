@@ -141,7 +141,7 @@ export function TwoFactorSetupGate({
             <div className="twofa-secret-box">
               <p className="card__desc">
                 1. Buka aplikasi Authenticator (Google Authenticator / Authy) lalu masukkan kunci
-                rahasia di bawah ini secara manual atau buka tautan OTPAuth:
+                rahasia di bawah ini secara manual atau buka tautan aplikasi autentikator:
               </p>
               <div className="twofa-secret-row">
                 <code className="twofa-secret-code">{setupSecret}</code>
@@ -169,7 +169,7 @@ export function TwoFactorSetupGate({
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={6}
+                maxLength={8}
                 className="form-input"
                 placeholder="Contoh: 123456"
                 value={code}

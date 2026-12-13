@@ -69,6 +69,13 @@ export function CheckInPage({
           <p className="card__desc">
             Hubungi admin kantor untuk menghubungkan akun Anda sebelum mencatat absensi.
           </p>
+          {onRefresh ? (
+            <div className="card__footer">
+              <button type="button" className="btn btn--secondary" onClick={onRefresh}>
+                Periksa Ulang
+              </button>
+            </div>
+          ) : null}
         </section>
       </div>
     );

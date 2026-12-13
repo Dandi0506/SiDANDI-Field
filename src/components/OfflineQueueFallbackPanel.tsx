@@ -150,7 +150,7 @@ export function OfflineQueueFallbackPanel({
                   <div className="assignment-item__head">
                     <div>
                       <span className="assignment-item__code">
-                        {item.companyId.toUpperCase()} · {item.assignmentId.slice(0, 8)}
+                        {item.companyId.toUpperCase()} · Antrean Offline
                       </span>
                       <span className="assignment-item__name">
                         {item.attendanceType === 'check_in' ? 'Absen Masuk' : 'Absen Pulang'} ·{' '}

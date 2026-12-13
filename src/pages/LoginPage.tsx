@@ -267,6 +267,7 @@ export function LoginPage({
                   <button
                     type="button"
                     className="link-btn"
+                    aria-pressed={showPassword}
                     onClick={() => setShowPassword((prev) => !prev)}
                   >
                     {showPassword ? 'Sembunyikan' : 'Tampilkan'}

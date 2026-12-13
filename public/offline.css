@@ -17,21 +17,18 @@ body {
     'Segoe UI',
     Roboto,
     sans-serif;
-  background-color: #2B2D31;
-  background-image:
-    radial-gradient(860px 460px at 96% -8%, rgba(0, 226, 242, 0.055), transparent 62%),
-    radial-gradient(740px 480px at 4% 106%, rgba(210, 198, 180, 0.06), transparent 62%);
-  color: #F3EFE8;
+  background-color: #F4F6FA;
+  color: #0F172A;
 }
 
 .offline-card {
   width: 100%;
   max-width: 24rem;
-  padding: 0.5rem 0;
-  border-radius: 0;
-  background-color: transparent;
-  border: 0;
-  box-shadow: none;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  background-color: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
 }
 
 .offline-badge {
@@ -39,9 +36,9 @@ body {
   margin-bottom: 0.75rem;
   padding: 0.25rem 0.65rem;
   border-radius: 9999px;
-  background-color: rgba(245, 158, 11, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.36);
-  color: #FBBF24;
+  background-color: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #92400E;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -51,12 +48,12 @@ h1 {
   margin: 0 0 0.5rem;
   font-size: 1.35rem;
   line-height: 1.3;
-  color: #F3EFE8;
+  color: #0F172A;
 }
 
 p {
   margin: 0 0 1.25rem;
-  color: #D2C6B4;
+  color: #475569;
   font-size: 0.9375rem;
   line-height: 1.5;
 }
@@ -69,13 +66,49 @@ p {
   min-height: 2.75rem;
   padding: 0.625rem 1rem;
   border-radius: 0.5rem;
-  background-color: #00E2F2;
-  color: #14171A;
+  background-color: #1D4ED8;
+  color: #FFFFFF;
   font-size: 0.9375rem;
   font-weight: 700;
   text-decoration: none;
 }
 
 .offline-action:hover {
-  background-color: #24EEFC;
+  background-color: #1E40AF;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background-color: #0B0F17;
+    color: #F8FAFC;
+  }
+
+  .offline-card {
+    background-color: #131926;
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .offline-badge {
+    background-color: rgba(245, 158, 11, 0.16);
+    border-color: rgba(251, 191, 36, 0.36);
+    color: #FBBF24;
+  }
+
+  h1 {
+    color: #F8FAFC;
+  }
+
+  p {
+    color: #94A3B8;
+  }
+
+  .offline-action {
+    background-color: #60A5FA;
+    color: #0B0F17;
+  }
+
+  .offline-action:hover {
+    background-color: #3B82F6;
+  }
 }

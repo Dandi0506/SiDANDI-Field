@@ -126,6 +126,7 @@ body {
   border-radius: 50%;
   flex-shrink: 0;
   display: inline-block;
+  background-color: var(--color-text-muted);
 }
 
 .status-dot--ok {
@@ -195,13 +196,6 @@ body {
   border-radius: 0;
   box-shadow: none;
   padding: 0.15rem 0;
-}
-
-.card + .card,
-.card + .page-stack > .card:first-child,
-.page-stack > .banner + .card {
-  border-top: 1px solid var(--color-border);
-  padding-top: 1.25rem;
 }
 
 .card__title {
